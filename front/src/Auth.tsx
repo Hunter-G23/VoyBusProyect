@@ -1,5 +1,5 @@
 import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { BackHandler, Image, Keyboard, Platform, Text, View } from 'react-native';
+import { Animated, BackHandler, Image, Keyboard, Platform, Text, View } from 'react-native';
 import { api, ApiError } from './api';
 import { isGoogleInExpoGo, prepareGoogleOneTap, signInWithGoogle, type GoogleClients } from './googleSignIn';
 import { session } from './storage';
@@ -8,6 +8,7 @@ import { Back, Button, Field, Notice, useStyles } from './ui';
 import { useLanguage } from './i18n';
 import { light, useTheme } from './theme';
 import './i18n/auth';
+import { StepTransition, useChoreography } from './motion';
 import { PhotoStep } from './PhotoStep';
 
 type SmsMode = 'twilio' | 'dev';
@@ -16,6 +17,7 @@ type SignedIn = { token: string; usuario: User };
 type PhoneVerification = (SignedIn & { nuevo: false }) | { nuevo: true; registro: string };
 type Step = 'login' | 'register' | 'phone' | 'code' | 'name';
 type Action = 'email' | 'google' | 'send' | 'resend' | 'verify' | 'name';
+const stepOrder: Record<Step, number> = { login: 0, register: 1, phone: 1, code: 2, name: 3 };
 
 const errorKeys: Record<string, string> = {
   CORREO_REGISTRADO: 'emailTaken',
@@ -34,6 +36,7 @@ export function Auth({ onDone, onBack }: { onDone: (user: User, linked?: boolean
   const styles = useStyles();
   const theme = useTheme();
   const [step, setStep] = useState<Step>('login');
+  const [stepDir, setStepDir] = useState<1 | -1>(1);
   const [providers, setProviders] = useState<Providers | null>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -59,6 +62,7 @@ export function Auth({ onDone, onBack }: { onDone: (user: User, linked?: boolean
   const platform = Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web';
   const googleClients = providers?.google;
   const webClientId = googleClients?.web;
+  const slot = useChoreography(`auth-${step}`, 4);
 
   useEffect(() => {
     let active = true;
@@ -78,6 +82,7 @@ export function Auth({ onDone, onBack }: { onDone: (user: User, linked?: boolean
   }, [resendAt]);
 
   function go(next: Step) {
+    setStepDir(stepOrder[next] >= stepOrder[step] ? 1 : -1);
     setError(null);
     setCodeFormatError(false);
     setShow(false);
@@ -235,75 +240,77 @@ export function Auth({ onDone, onBack }: { onDone: (user: User, linked?: boolean
   if (photoUser) return <PhotoStep user={photoUser} onDone={onDone} />;
   return <View style={[styles.page, { maxWidth: 480, width: '100%', alignSelf: 'center', gap: 24 }]}>
     <Back onPress={back} />
-    <View style={{ gap: 8 }}>
-      <Text accessibilityRole="header" style={styles.title}>{t(`auth.${{
-        login: 'welcome', register: 'create', phone: 'phoneTitle', code: 'codeTitle', name: 'nameTitle',
-      }[step]}`)}</Text>
-      <Text style={styles.subtitle}>{t(`auth.${{
-        login: 'loginHelp', register: 'registerHelp', phone: 'phoneHelp', code: 'codeHelp', name: 'nameHelp',
-      }[step]}`, { phone })}</Text>
-    </View>
-    {step === 'login' && <>
-      {createdEmail === email.trim().toLowerCase() && <Notice kind="success" message={t('auth.created')} />}
-      <View style={{ gap: 8 }}>
-        <Button title={t('auth.google')} secondary busy={action === 'google'} disabled={busy} onPress={openGoogle}
-          style={{ backgroundColor: theme.scheme === 'light' ? light.onAction : theme.paper }}
-          leading={<Image source={require('../assets/google-g.png')} style={{ width: 20, height: 20 }} accessible={false} />} />
-        {googleFeedback && feedback}
-        {providers?.telefono && <Button title={t('auth.phone')} onPress={() => go('phone')} secondary disabled={busy} />}
+    <StepTransition stepKey={step} direction={stepDir}>
+      <View style={{ gap: 24 }}>
+        <Animated.View style={[{ gap: 8 }, slot(0, 'lead')]}>
+          <Text accessibilityRole="header" style={styles.title}>{t(`auth.${{
+            login: 'welcome', register: 'create', phone: 'phoneTitle', code: 'codeTitle', name: 'nameTitle',
+          }[step]}`)}</Text>
+          <Text style={styles.subtitle}>{t(`auth.${{
+            login: 'loginHelp', register: 'registerHelp', phone: 'phoneHelp', code: 'codeHelp', name: 'nameHelp',
+          }[step]}`, { phone })}</Text>
+        </Animated.View>
+        {step === 'login' && <Animated.View style={[{ gap: 8 }, slot(1, 'support')]}>
+          {createdEmail === email.trim().toLowerCase() && <Notice kind="success" message={t('auth.created')} />}
+          <Button title={t('auth.google')} secondary busy={action === 'google'} disabled={busy} onPress={openGoogle}
+            style={{ backgroundColor: theme.scheme === 'light' ? light.onAction : theme.paper }}
+            leading={<Image source={require('../assets/google-g.png')} style={{ width: 20, height: 20 }} accessible={false} />} />
+          {googleFeedback && feedback}
+          {providers?.telefono && <Button title={t('auth.phone')} onPress={() => go('phone')} secondary disabled={busy} />}
+        </Animated.View>}
+        {emailStep ? <Animated.View style={[{ gap: 16 }, slot(step === 'login' ? 2 : 1, 'support')]}>
+          {step === 'login' && <Text accessibilityRole="header" style={styles.label}>{t('auth.emailHeading')}</Text>}
+          {register && <Field label={t('auth.name')} value={name} onChangeText={setName}
+            error={fieldError('nombre', 'nameInvalid')} autoComplete="name" editable={!busy} />}
+          <Field label={t('auth.email')} value={email} onChangeText={value => { setEmail(value); if (apiError?.fields.correo) setError(null); }}
+            error={errorKey !== 'emailTaken' ? fieldError('correo', 'emailInvalid') : undefined}
+            accessibilityLabel={t('auth.email')} autoCapitalize="none" autoCorrect={false} keyboardType="email-address"
+            autoComplete="email" editable={!busy} placeholder={t('auth.emailHint')} />
+          <Field label={t('auth.password')} value={password} onChangeText={setPassword} error={fieldError('contrasena', 'passwordHelp')}
+            secureTextEntry={!show} autoCapitalize="none" autoCorrect={false} autoComplete={register ? 'new-password' : 'current-password'}
+            editable={!busy} onSubmitEditing={() => { if (!register) submitEmail(); }} />
+          {register && <>
+            <Text style={styles.small}>{t('auth.passwordHelp')}</Text>
+            <Field label={t('auth.confirm')} value={confirmation} onChangeText={setConfirmation}
+              accessibilityLabel={t('auth.confirm')} error={fieldError('confirmacion', 'passwordMismatch')}
+              secureTextEntry={!show} autoCapitalize="none" autoCorrect={false} autoComplete="new-password" editable={!busy} />
+          </>}
+          <Button title={t(show ? 'auth.hide' : 'auth.show')} onPress={() => setShow(!show)} secondary disabled={busy} expanded={show} />
+          {!googleFeedback && feedback}
+          {errorKey === 'emailTaken' && <Button title={t('auth.haveAccount')} onPress={() => go('login')} />}
+          {errorKey !== 'emailTaken' && <>
+            <Button title={t(register ? 'auth.submitRegister' : 'auth.login')} onPress={submitEmail} busy={action === 'email'} disabled={busy} />
+            <Button title={t(register ? 'auth.haveAccount' : 'auth.register')} secondary disabled={busy} onPress={() => go(register ? 'login' : 'register')} />
+          </>}
+        </Animated.View> : <Animated.View style={[{ gap: 16 }, slot(1, 'support')]}>
+          {step === 'phone' && <View style={{ gap: 8 }}>
+            <Text style={styles.small}>{t('auth.phonePrefix')}</Text>
+            <Field label={t('auth.phoneNumber')} value={phoneInput} onChangeText={setPhoneInput}
+              error={fieldError('telefono', 'phoneInvalid')} keyboardType="phone-pad" autoComplete="tel"
+              editable={!busy} placeholder={t('auth.phoneHint')} onSubmitEditing={sendCode} autoFocus />
+          </View>}
+          {step === 'code' && <>
+            {smsMode === 'dev' && <Notice kind="info" message={t('auth.devCode')} />}
+            <Field key="code" label={t('auth.smsCode')} accessibilityLabel={t('auth.smsCode')} value={code}
+              onChangeText={value => { setCode(value); setCodeFormatError(value.length === 6 && !/^\d{6}$/.test(value)); setError(null); }}
+              error={codeFormatError ? t('auth.codeFormat') : fieldError('codigo', 'codeInvalid')}
+              keyboardType="number-pad" textContentType="oneTimeCode" autoComplete={Platform.OS === 'web' ? 'one-time-code' : 'sms-otp'}
+              editable={!busy} onSubmitEditing={verifyCode} autoFocus />
+          </>}
+          {step === 'name' && <Field key="name" label={t('auth.name')} value={name} onChangeText={setName}
+            error={fieldError('nombre', 'nameInvalid')} autoComplete="name" editable={!busy} onSubmitEditing={registerPhone} autoFocus />}
+          {feedback}
+          {(errorKey === 'phoneTaken' || errorKey === 'phoneProofExpired') ?
+            <Button title={t('auth.verifyAgain')} onPress={restartPhone} disabled={busy} /> :
+            <Button title={t(`auth.${{ verify: 'verifyCode', name: 'finishRegister', send: 'sendCode' }[phoneAction]}`)}
+              onPress={{ verify: verifyCode, name: registerPhone, send: sendCode }[phoneAction]} busy={action === phoneAction} disabled={busy} />}
+          {step === 'code' && <Button title={t(seconds ? 'auth.resendIn' : 'auth.resend', { seconds })} secondary
+            onPress={sendCode} busy={action === 'resend'} disabled={busy || seconds > 0} />}
+        </Animated.View>}
+        {step === 'login' && <Animated.View style={[{ borderTopWidth: 1, borderTopColor: theme.edge, paddingTop: 16 }, slot(3, 'fade')]}>
+          <Text style={styles.small}>{t('auth.public')}</Text>
+        </Animated.View>}
       </View>
-    </>}
-    {emailStep ? <View style={{ gap: 16 }}>
-      {step === 'login' && <Text accessibilityRole="header" style={styles.label}>{t('auth.emailHeading')}</Text>}
-      {register && <Field label={t('auth.name')} value={name} onChangeText={setName}
-        error={fieldError('nombre', 'nameInvalid')} autoComplete="name" editable={!busy} />}
-      <Field label={t('auth.email')} value={email} onChangeText={value => { setEmail(value); if (apiError?.fields.correo) setError(null); }}
-        error={errorKey !== 'emailTaken' ? fieldError('correo', 'emailInvalid') : undefined}
-        accessibilityLabel={t('auth.email')} autoCapitalize="none" autoCorrect={false} keyboardType="email-address"
-        autoComplete="email" editable={!busy} placeholder={t('auth.emailHint')} />
-      <Field label={t('auth.password')} value={password} onChangeText={setPassword} error={fieldError('contrasena', 'passwordHelp')}
-        secureTextEntry={!show} autoCapitalize="none" autoCorrect={false} autoComplete={register ? 'new-password' : 'current-password'}
-        editable={!busy} onSubmitEditing={() => { if (!register) submitEmail(); }} />
-      {register && <>
-        <Text style={styles.small}>{t('auth.passwordHelp')}</Text>
-        <Field label={t('auth.confirm')} value={confirmation} onChangeText={setConfirmation}
-          accessibilityLabel={t('auth.confirm')} error={fieldError('confirmacion', 'passwordMismatch')}
-          secureTextEntry={!show} autoCapitalize="none" autoCorrect={false} autoComplete="new-password" editable={!busy} />
-      </>}
-      <Button title={t(show ? 'auth.hide' : 'auth.show')} onPress={() => setShow(!show)} secondary disabled={busy} expanded={show} />
-      {!googleFeedback && feedback}
-      {errorKey === 'emailTaken' && <Button title={t('auth.haveAccount')} onPress={() => go('login')} />}
-      {errorKey !== 'emailTaken' && <>
-        <Button title={t(register ? 'auth.submitRegister' : 'auth.login')} onPress={submitEmail} busy={action === 'email'} disabled={busy} />
-        <Button title={t(register ? 'auth.haveAccount' : 'auth.register')} secondary disabled={busy} onPress={() => go(register ? 'login' : 'register')} />
-      </>}
-    </View> : <View style={{ gap: 16 }}>
-      {step === 'phone' && <View style={{ gap: 8 }}>
-        <Text style={styles.small}>{t('auth.phonePrefix')}</Text>
-        <Field label={t('auth.phoneNumber')} value={phoneInput} onChangeText={setPhoneInput}
-          error={fieldError('telefono', 'phoneInvalid')} keyboardType="phone-pad" autoComplete="tel"
-          editable={!busy} placeholder={t('auth.phoneHint')} onSubmitEditing={sendCode} autoFocus />
-      </View>}
-      {step === 'code' && <>
-        {smsMode === 'dev' && <Notice kind="info" message={t('auth.devCode')} />}
-        <Field key="code" label={t('auth.smsCode')} accessibilityLabel={t('auth.smsCode')} value={code}
-          onChangeText={value => { setCode(value); setCodeFormatError(value.length === 6 && !/^\d{6}$/.test(value)); setError(null); }}
-          error={codeFormatError ? t('auth.codeFormat') : fieldError('codigo', 'codeInvalid')}
-          keyboardType="number-pad" textContentType="oneTimeCode" autoComplete={Platform.OS === 'web' ? 'one-time-code' : 'sms-otp'}
-          editable={!busy} onSubmitEditing={verifyCode} autoFocus />
-      </>}
-      {step === 'name' && <Field key="name" label={t('auth.name')} value={name} onChangeText={setName}
-        error={fieldError('nombre', 'nameInvalid')} autoComplete="name" editable={!busy} onSubmitEditing={registerPhone} autoFocus />}
-      {feedback}
-      {(errorKey === 'phoneTaken' || errorKey === 'phoneProofExpired') ?
-        <Button title={t('auth.verifyAgain')} onPress={restartPhone} disabled={busy} /> :
-        <Button title={t(`auth.${{ verify: 'verifyCode', name: 'finishRegister', send: 'sendCode' }[phoneAction]}`)}
-          onPress={{ verify: verifyCode, name: registerPhone, send: sendCode }[phoneAction]} busy={action === phoneAction} disabled={busy} />}
-      {step === 'code' && <Button title={t(seconds ? 'auth.resendIn' : 'auth.resend', { seconds })} secondary
-        onPress={sendCode} busy={action === 'resend'} disabled={busy || seconds > 0} />}
-    </View>}
-    {step === 'login' && <View style={{ borderTopWidth: 1, borderTopColor: theme.edge, paddingTop: 16 }}>
-      <Text style={styles.small}>{t('auth.public')}</Text>
-    </View>}
+    </StepTransition>
   </View>;
 }
