@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from './theme';
-import { motion, useNativeDriver, useReducedMotion } from './motion';
+import { useLanguage } from './i18n';
+import { motion, useDelayedLoading, useFadeSlideEntrance, useNativeDriver, useReducedMotion } from './motion';
 
 const logoMark = require('../assets/logo-mark.png');
 const word = 'voybus'.split('');
@@ -20,14 +21,17 @@ const INTRO_MS = 2000;
  */
 export function Launch({ ready, onExit, onDone }: { ready: boolean; onExit: () => void; onDone: () => void }) {
   const theme = useTheme();
+  const { t } = useLanguage();
   const reduced = useReducedMotion();
+  const [introDone, setIntroDone] = useState(false);
+  const { slow } = useDelayedLoading(!ready);
+  const slowEntrance = useFadeSlideEntrance(slow && introDone ? 'slow' : null, 6);
   const mark = useRef(new Animated.Value(0)).current;
   const speed = useRef(new Animated.Value(0)).current;
   const letters = useRef(word.map(() => new Animated.Value(0))).current;
   const pulse = useRef(new Animated.Value(1)).current;
   const brandOut = useRef(new Animated.Value(0)).current;
   const backdropOut = useRef(new Animated.Value(0)).current;
-  const [introDone, setIntroDone] = useState(false);
 
   useEffect(() => {
     if (reduced) {
@@ -97,11 +101,12 @@ export function Launch({ ready, onExit, onDone }: { ready: boolean; onExit: () =
   });
 
   return (
-    <Animated.View accessibilityRole="progressbar" accessibilityLabel="VoyBus" accessibilityState={{ busy: !ready }}
+    <Animated.View pointerEvents={ready && introDone ? 'none' : 'auto'}
+      accessibilityRole="progressbar" accessibilityLabel="VoyBus" accessibilityState={{ busy: !ready }} aria-busy={!ready} accessibilityLiveRegion="polite"
       style={[StyleSheet.absoluteFill, { zIndex: 50, backgroundColor: theme.background, alignItems: 'center',
-        justifyContent: 'center', opacity: backdrop }]}>
+        justifyContent: 'center', gap: 16, opacity: backdrop }]}>
       <Animated.View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, opacity: brandOpacity,
-        transform: [{ scale: Animated.multiply(pulse, settleBack) }] }}>
+        transform: reduced ? [] : [{ scale: Animated.multiply(pulse, settleBack) }] }}>
         <View style={{ width: MARK * 1.17, height: MARK }}>
           {!reduced && [0, 1, 2].map((index) => <Animated.View key={index} style={speedLine(index)} />)}
           <Animated.Image source={logoMark} accessibilityIgnoresInvertColors style={{
@@ -126,6 +131,11 @@ export function Launch({ ready, onExit, onDone }: { ready: boolean; onExit: () =
           ))}
         </View>
       </Animated.View>
+      {slow && introDone && !ready && (
+        <Animated.View style={slowEntrance}>
+          <Text style={{ fontFamily: theme.fonts.body, fontSize: 14, color: theme.muted }}>{t('common.stillLoading')}</Text>
+        </Animated.View>
+      )}
     </Animated.View>
   );
 }

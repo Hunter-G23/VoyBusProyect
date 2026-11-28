@@ -5,7 +5,7 @@ import { apiJson } from './api';
 import { useResource } from './useResource';
 import { Back, Button, Empty, LinePlate, SkeletonRows, Notice, Segmented, useStyles } from './ui';
 import { useLanguage } from './i18n';
-import { useListEntrance, ScrollReveal } from './motion';
+import { useFadeSlideEntrance, useListEntrance, ScrollReveal } from './motion';
 import './i18n/admin';
 type StateChoice = LineStatus | 'auto';
 type StateEvent = { linea_id: number; admin_nombre: string; fecha: string };
@@ -15,7 +15,7 @@ export function AdminLines({ onBack }: AdminLinesProps) {
   const { t } = useLanguage(); const styles = useStyles();
   const lines = useResource<{ lineas: Line[] }>('/red/lineas?todas=1');
   const events = useResource<{ eventos: StateEvent[] }>('/admin/lineas/eventos');
-  const entrance = useListEntrance('admin-lines', lines.data?.lineas.length ?? 0);
+  const entrance = useListEntrance('admin-lines', lines.data?.lineas.length ?? 0, !lines.loading);
   return <View style={styles.page}>
     <Back onPress={onBack} /><Text accessibilityRole="header" style={styles.title}>{t('admin.title')}</Text><Text style={styles.subtitle}>{t('admin.intro')}</Text>
     {lines.loading && !lines.data && !lines.error && <SkeletonRows count={5} />}
@@ -43,17 +43,18 @@ function AdminRow({ line, event, onChanged }: { line: Line; event?: StateEvent; 
     catch (reason) { setError((reason as Error).message); }
     finally { setBusy(false); }
   }
+  const confirmEntrance = useFadeSlideEntrance(confirmation ? `confirm-${status}` : null, -6);
   const date = event ? new Date(event.fecha) : null;
   return <View testID={`admin-line-${line.codigo}`} style={{ gap: 12, paddingBottom: 20 }}>
     <LinePlate line={line} status={line.estado ?? 'activa'} />
     <Segmented label={t('admin.selector', { code: line.codigo })} value={status} disabled={busy} onChange={value => { setStatus(value); setConfirmation(false); setSaved(false); }} options={stateChoices.map(value => ({ value, label: label(value) }))} />
     <Text style={styles.small}>{event ? t('admin.last', { name: event.admin_nombre, date: date && Number.isFinite(date.getTime()) ? date.toLocaleString(language === 'es' ? 'es-CL' : 'en-GB') : t('admin.invalidDate') }) : t('admin.noChanges')}</Text>
-    {!!error && <Notice message={error} />}
-    {saved && <Notice kind="info" message={t('admin.saved')} />}
-    {confirmation ? <>
+    {!!error && <Notice message={error} retry={status !== current ? update : undefined} />}
+    {saved && <Notice kind="success" message={t('admin.saved')} />}
+    {confirmation ? <Animated.View style={[{ gap: 12 }, confirmEntrance]}>
       <Notice kind="info" message={status === 'auto' ? t('admin.questionAuto', { code: line.codigo }) : t('admin.question', { code: line.codigo, state: label(status) })} />
       <Button title={t('admin.confirm')} onPress={() => void update()} busy={busy} />
       <Button title={t('admin.cancel')} onPress={() => setConfirmation(false)} disabled={busy} secondary />
-    </> : <Button title={t('admin.change')} onPress={() => setConfirmation(true)} disabled={status === current || busy} expanded={confirmation} secondary />}
+    </Animated.View> : <Button title={t('admin.change')} onPress={() => setConfirmation(true)} disabled={status === current || busy} expanded={confirmation} secondary />}
   </View>;
 }

@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Animated, Text, TextInput, View } from "react-native";
+import { Animated, Keyboard, Text, TextInput, View } from "react-native";
 import type { Line, LineStatus, Route, Stop, User } from "./types";
 import { useResource } from "./useResource";
 import { Back, Button, Empty, FavoriteButton, Icon, LinePlate, SkeletonRows, Notice, Segmented, useStyles } from "./ui";
 import { useTheme } from "./theme";
 import { useLanguage } from "./i18n";
 import "./i18n/lines";
-import { focusRing, ScalePressable, ScrollReveal, useListEntrance, type PressState } from "./motion";
+import { focusRing, ScalePressable, ScrollReveal, StepTransition, useFadeSlideEntrance, useListEntrance, type PressState } from "./motion";
 import { addFavorite, removeFavorite, useFavorites } from "./favorites";
 import { CoastHero } from "./CoastHero";
 
@@ -40,7 +40,9 @@ export function Lines({ onTrip, user = null, onLogin, selectedLine, onLineNaviga
     (filter === "all" || (item.estado ?? "activa") === filter) &&
     (!needle || searchable(`${item.codigo} ${item.nombre}`).includes(needle))
   ) ?? [];
+  const searchRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const stopsEntrance = useListEntrance("line-stops", stops.data?.paraderos.length ?? 0, !!line && !!route);
+  const routeEntrance = useFadeSlideEntrance(route ? `route-${route.id}` : null, 8);
   const resource = line ? routes : catalog;
   async function toggle(pulse: () => Promise<void>, routeId?: number) {
     if (!line || busy) return;
@@ -57,8 +59,9 @@ export function Lines({ onTrip, user = null, onLogin, selectedLine, onLineNaviga
   const lineSaved = !!line && !!saved.find({ linea_id: line.id });
   const routeSaved = !!line && !!route && !!saved.find({ linea_id: line.id, recorrido_id: route.id });
   const version = catalog.data?.version ?? catalog.data?.lineas.find((item) => item.fuente)?.fuente?.replace(/^gtfs:/, "");
-  return <View style={styles.page}>
-    {line && <Back label={t("lines.list")} onPress={() => { setLine(null); setRoute(null); onLineNavigation?.(); }} />}
+  return <View style={styles.page} onStartShouldSetResponder={() => { Keyboard.dismiss(); return false; }}>
+    <StepTransition stepKey={line ? `line-${line.id}` : "catalog"}><View style={{ gap: 16 }}>
+    {line && <Back label={t("lines.list")} onPress={() => { Keyboard.dismiss(); setLine(null); setRoute(null); onLineNavigation?.(); }} />}
     {line
       ? <Text accessibilityRole="header" style={styles.title}>{line.nombre}</Text>
       : <CoastHero title={t("lines.title")} subtitle={t("lines.intro")} />}
@@ -70,16 +73,25 @@ export function Lines({ onTrip, user = null, onLogin, selectedLine, onLineNaviga
     {!!error && <Notice message={t(error)} />}
     {!!saved.error && <Notice message={t(saved.error)} retry={saved.reload} stale={saved.favorites.length > 0} />}
     {!line && <View style={{ gap: 10 }}>
-      <View style={[{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, borderRadius: 10,
+      <View style={[{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 12, paddingRight: 4, borderRadius: 10,
         borderWidth: 1, borderColor: searchFocused ? theme.action : theme.border, backgroundColor: theme.paper }, focusRing(searchFocused, theme.action)]}>
         <Icon name="search-outline" size={19} color={theme.muted} />
-        <TextInput accessibilityRole="searchbox" accessibilityLabel={t("lines.search")}
+        <TextInput ref={searchRef} accessibilityRole="searchbox" accessibilityLabel={t("lines.search")}
           placeholder={t("lines.search")} placeholderTextColor={theme.muted}
           autoCorrect={false} autoCapitalize="none" returnKeyType="search" value={query} onChangeText={setQuery}
+          onSubmitEditing={() => Keyboard.dismiss()}
           onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)}
           style={{ flex: 1, minWidth: 48, minHeight: 48, fontSize: 16, fontFamily: theme.fonts.body, color: theme.ink }} />
+        {query.length > 0 && <ScalePressable accessibilityRole="button" accessibilityLabel={t("lines.clearSearch")}
+          onPress={() => { setQuery(""); searchRef.current?.focus(); }}
+          style={({ focused, pressed }: PressState) => [{
+            minWidth: 44, minHeight: 44, borderRadius: 8, alignItems: "center", justifyContent: "center",
+            backgroundColor: pressed ? theme.surface : "transparent",
+          }, focusRing(focused, theme.action)]}>
+          <Icon name="close-circle" size={20} color={theme.muted} />
+        </ScalePressable>}
       </View>
-      <Segmented compact label={t("lines.filter")} value={filter} onChange={setFilter} options={[
+      <Segmented compact label={t("lines.filter")} value={filter} onChange={(value) => { Keyboard.dismiss(); setFilter(value); }} options={[
         { value: "all", label: t("lines.all") }, { value: "activa", label: t("lines.active") },
         { value: "inactiva", label: t("lines.inactive") }, { value: "temporal", label: t("lines.temporary") },
       ]} />
@@ -87,14 +99,17 @@ export function Lines({ onTrip, user = null, onLogin, selectedLine, onLineNaviga
         {t(list.length === 1 ? "lines.result" : "lines.results", { count: list.length })}
       </Text>}
     </View>}
-    {resource.loading && !resource.data && !resource.error && <SkeletonRows count={6} />}
+    {resource.loading && !resource.data && !resource.error && <SkeletonRows count={line ? 3 : 6} />}
     {!!resource.error && <Notice message={resource.error} retry={resource.reload} stale={!!resource.data} />}
     {!line && !!list.length && <View style={{ borderTopWidth: 1, borderTopColor: theme.edge }}>
       {list.map((item) => <ScrollReveal key={item.id}>
-        <LinePlate line={item} status={item.estado ?? "activa"} onPress={() => { setLine(item); onLineNavigation?.(); }} />
+        <LinePlate line={item} status={item.estado ?? "activa"} onPress={() => { Keyboard.dismiss(); setLine(item); onLineNavigation?.(); }} />
       </ScrollReveal>)}
     </View>}
-    {!line && catalog.data && !list.length && <Empty title={t("lines.noResults")} text={t("lines.noResultsHelp")} />}
+    {!line && catalog.data && !list.length && <View style={{ gap: 12 }}>
+      <Empty title={t("lines.noResults")} text={t("lines.noResultsHelp")} />
+      {(query.length > 0 || filter !== "all") && <Button secondary title={t("lines.clearFilters")} onPress={() => { Keyboard.dismiss(); setQuery(""); setFilter("all"); }} />}
+    </View>}
     {line && <>
       <LinePlate line={line} status={catalog.data?.lineas.find((item) => item.id === line.id)?.estado ?? line.estado ?? "activa"} />
       {(!user || user.rol === "pasajero") && <FavoriteButton key={line.id} saved={lineSaved} title={t(lineSaved ? "lines.remove" : "lines.add")} busy={busy} disabled={saved.loading || !!saved.error} onPress={(pulse) => void toggle(pulse)} />}
@@ -103,7 +118,7 @@ export function Lines({ onTrip, user = null, onLogin, selectedLine, onLineNaviga
         options={[...(routes.data?.recorridos ?? [])].sort((a, b) => Number(!!a.variante) - Number(!!b.variante)).map((item) => ({ value: item.id, label: t("lines.route", { code: item.codigo ?? line.codigo, direction: item.sentido, name: item.nombre }) }))} />
       {routes.data?.recorridos.length === 0 && <Empty title={t("lines.empty")} text={t("lines.emptyHelp")} />}
     </>}
-    {line && route && <>
+    {line && route && <Animated.View style={[{ gap: 16 }, routeEntrance]}>
       <LinePlate line={{ ...line, codigo: route.codigo ?? line.codigo, nombre: route.nombre }} subtitle={route.sentido} />
       {(!user || user.rol === "pasajero") && <FavoriteButton key={route.id} saved={routeSaved} title={t(routeSaved ? "lines.remove" : "lines.add")} busy={busy} disabled={saved.loading || !!saved.error} onPress={(pulse) => void toggle(pulse, route.id)} />}
       <Text accessibilityRole="header" style={styles.section}>{t("lines.stops")}</Text>
@@ -123,7 +138,8 @@ export function Lines({ onTrip, user = null, onLogin, selectedLine, onLineNaviga
       </View>
       {stops.data?.paraderos.length === 0 && <Empty title={t("lines.empty")} text={t("lines.emptyHelp")} />}
       <Button title={t("lines.trip")} onPress={onTrip} />
-    </>}
+    </Animated.View>}
     {!!version && <Text style={styles.small}>{t("lines.attribution", { version })}</Text>}
+    </View></StepTransition>
   </View>;
 }
