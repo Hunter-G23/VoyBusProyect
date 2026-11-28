@@ -44,7 +44,7 @@ export async function syncDeviceFavorites() {
   for (const input of saved) await localFavorites.remove(input);
   changed();
 }
-export function useFavorites(user: User | null) {
+export function useFavorites(user: User | null, enabled = true) {
   const [favorites, setFavorites] = useState<Favorite[]>([]);
   const [device, setDevice] = useState<LocalFavorite[]>([]);
   const [loading, setLoading] = useState(true);
@@ -53,12 +53,14 @@ export function useFavorites(user: User | null) {
   const reload = useCallback(() => setRevision((value) => value + 1), []);
   useEffect(() => { listeners.add(reload); return () => { listeners.delete(reload); }; }, [reload]);
   useEffect(() => {
+    if (!enabled) return;
     const timer = setInterval(() => {
       if (AppState.currentState === "active" && (Platform.OS !== "web" || document.visibilityState === "visible")) reload();
     }, 5000);
     return () => clearInterval(timer);
-  }, [reload]);
+  }, [enabled, reload]);
   useEffect(() => {
+    if (!enabled) return;
     let mounted = true;
     setLoading(true);
     Promise.all([listFavorites(user), localFavorites.get()]).then(([items, local]) => {
@@ -66,6 +68,6 @@ export function useFavorites(user: User | null) {
     }).catch((reason: Error) => { if (mounted) setError(reason.message); })
       .finally(() => { if (mounted) setLoading(false); });
     return () => { mounted = false; };
-  }, [user?.id, revision]);
+  }, [user?.id, enabled, revision]);
   return { favorites, device, loading, error, reload, find: (input: FavoriteInput) => favorites.find((item) => matches(item, input)) };
 }

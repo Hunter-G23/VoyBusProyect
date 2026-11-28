@@ -1,7 +1,7 @@
 ﻿import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Keyboard, Text, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { api, ApiError } from './api';
+import { api, ApiError, useIdempotentPost } from './api';
 import { storage } from './storage';
 import { useResource } from './useResource';
 import type { Attempt, CurrentTrip, Request, Stop, User } from './types';
@@ -11,6 +11,11 @@ import { useTheme } from './theme';
 import { useLanguage } from './i18n';
 import './i18n/trip';
 import { notify, useNotificationPreferences } from './notify';
+import { useUserLocation } from './useUserLocation';
+import type { UserLocation } from './mapTypes';
+
+type NearbyVehicle = { servicio_id: number; vehiculo: string; linea: string; distancia_m: number };
+
 export function Trip({ user, onLogin }: { user: User | null; onLogin: () => void }) {
   const styles = useStyles(); const { t } = useLanguage(); const theme = useTheme();
   if (!user) return <View style={styles.page}>
@@ -28,16 +33,31 @@ function PassengerTrip({ user }: { user: User }) {
   const styles = useStyles(); const theme = useTheme(); const { t, language } = useLanguage();
   const notifications = useNotificationPreferences();
   const current = useResource<CurrentTrip>('/viaje/actual');
-  const [code, setCode] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  const [code, setCode] = useState(''); const [action, setAction] = useState(''); const [error, setError] = useState('');
+  const [confirm, setConfirm] = useState<'cancel' | 'leave' | null>(null);
+  const [proximity, setProximity] = useState(false);
+  const [nearby, setNearby] = useState<{ location: UserLocation; vehicles: NearbyVehicle[] } | null>(null);
+  const [nearbyVehicle, setNearbyVehicle] = useState<NearbyVehicle | null>(null);
+  const location = useUserLocation();
+  const locating = proximity && location.status === 'locating';
+  const busy = !!action || locating;
+  const post = useIdempotentPost();
   const [selected, setSelected] = useState<number | null>(null); const [attempt, setAttempt] = useState<Attempt | null>(null); const [ready, setReady] = useState(false);
   const lock = useRef(false); const storageKey = `voybus-attempt-${user.id}`;
   const link = current.data?.vinculo;
   const stops = useResource<{ paraderos: Stop[] }>(link ? `/red/recorridos/${link.recorrido_id}/paraderos` : null);
   const initialReceipt = current.data?.solicitud;
   const [receiptId, setReceiptId] = useState<number | null>(null);
+  const [savedReceipt, setSavedReceipt] = useState<Request | null>(null);
   const receipt = useResource<{ solicitud: Request }>(receiptId ? `/viaje/solicitudes/${receiptId}` : null, true);
-  const request = receipt.data?.solicitud || initialReceipt;
+  const fetchedReceipt = receipt.data?.solicitud;
+  const request = !link ? null : fetchedReceipt?.id === receiptId &&
+    (!savedReceipt || fetchedReceipt.actualizada_en >= savedReceipt.actualizada_en)
+    ? fetchedReceipt : savedReceipt ?? initialReceipt;
   const hasActive = !!request && ['pendiente', 'reconocida'].includes(request.estado);
+  useEffect(() => {
+    if ((confirm === 'cancel' && request?.estado !== 'pendiente') || (confirm === 'leave' && hasActive)) setConfirm(null);
+  }, [confirm, request?.estado, hasActive]);
   const previous = useRef<{ id: number; state: string } | null>(null);
   useEffect(() => {
     if (!request) return;
@@ -66,19 +86,88 @@ function PassengerTrip({ user }: { user: User }) {
     }).catch(() => { if (active) { setReady(true); setError(t('trip.restoreError')); } });
     return () => { active = false; };
   }, [storageKey]);
-  async function linkVehicle() {
-    if (lock.current) return; Keyboard.dismiss(); lock.current = true; setBusy(true); setError('');
-    try { await api('/viaje/vincular', { codigo_vehiculo: code }); await current.reload(); }
+  async function perform(name: string, work: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true; setAction(name); setError('');
+    try { await work(); }
     catch (reason) { setError((reason as Error).message); }
-    finally { setBusy(false); lock.current = false; }
+    finally { setAction(''); lock.current = false; }
+  }
+  function linkVehicle() {
+    Keyboard.dismiss();
+    return perform('link', async () => {
+      await post('/viaje/vincular', { codigo_vehiculo: code });
+      setProximity(false); setNearby(null); setNearbyVehicle(null);
+      await current.reload(true);
+    });
+  }
+  function findNearby() {
+    Keyboard.dismiss(); setError(''); setNearby(null); setNearbyVehicle(null); setProximity(true);
+    location.locate((found) => void perform('nearby', async () => {
+      const { latitud, longitud, precision_m } = found;
+      try {
+        const result = await api<{ vehiculos: NearbyVehicle[] }>(`/viaje/cercanas?lat=${latitud}&lon=${longitud}&precision=${precision_m ?? ''}`);
+        setNearby({ location: found, vehicles: result.vehiculos });
+      } catch (reason) {
+        if (reason instanceof ApiError && reason.status === 422) { setError(t('trip.locationPrecision')); return; }
+        throw reason;
+      }
+    }), false);
+  }
+  function linkNearby() {
+    if (!nearbyVehicle || !nearby) return;
+    return perform('nearbyLink', async () => {
+      try {
+        await post('/viaje/vincular-cercania', { servicio_id: nearbyVehicle.servicio_id, ...nearby.location });
+      } catch (reason) {
+        if (reason instanceof ApiError && reason.status === 422) {
+          setNearby(null); setNearbyVehicle(null); setError(t('trip.vehicleTooFar')); return;
+        }
+        throw reason;
+      }
+      setProximity(false); setNearby(null); setNearbyVehicle(null);
+      await current.reload(true);
+    });
+  }
+  function cancelRequest() {
+    if (request?.estado !== 'pendiente') return;
+    return perform('cancel', async () => {
+      try {
+        const result = await post<{ solicitud: Request }>(`/viaje/solicitudes/${request.id}/cancelar`, {});
+        setSavedReceipt(result.solicitud); setReceiptId(result.solicitud.id);
+        setConfirm(null); setSelected(null);
+      } catch (reason) {
+        if (reason instanceof ApiError && reason.status === 409) {
+          setConfirm(null); await receipt.reload(true); setError(t('trip.cancelConflict')); return;
+        }
+        throw reason;
+      }
+      await receipt.reload(true);
+    });
+  }
+  function leave() {
+    if (!link) return;
+    if (hasActive) { setError(t(request?.estado === 'pendiente' ? 'trip.leaveBlocked' : 'trip.leaveAcknowledged')); return; }
+    return perform('leave', async () => {
+      try { await post('/viaje/desvincular', {}, link.id); }
+      catch (reason) {
+        if (reason instanceof ApiError && reason.code === 'SOLICITUD_ACTIVA') {
+          setConfirm(null); await current.reload(true); await receipt.reload(true);
+          setError(t('trip.leaveConflict')); return;
+        }
+        throw reason;
+      }
+      setConfirm(null); setSavedReceipt(null); setReceiptId(null); setSelected(null); setCode('');
+      current.replace({ vinculo: null, solicitud: null });
+    });
   }
   async function send() {
-    if (lock.current || !selected || !ready) return; lock.current = true; setBusy(true); setError('');
+    if (lock.current || !selected || !ready) return; lock.current = true; setAction('send'); setError('');
     try {
       const intent = attempt || { destino_id: selected, clave_idempotencia: Crypto.randomUUID() };
       await storage.set(storageKey, JSON.stringify(intent)); setAttempt(intent);
-      const result = await api<{ solicitud: Request }>('/viaje/solicitudes', intent);
-      setReceiptId(result.solicitud.id); await storage.remove(storageKey); setAttempt(null); await current.reload();
+      const result = await api<{ solicitud: Request }>('/viaje/solicitudes', intent, { idempotencyKey: intent.clave_idempotencia });
+      setSavedReceipt(result.solicitud); setReceiptId(result.solicitud.id); await storage.remove(storageKey); setAttempt(null); await current.reload(true);
     } catch (reason) {
       setError((reason as Error).message);
       if (reason instanceof ApiError && reason.status > 0 && reason.status < 500) {
@@ -86,7 +175,7 @@ function PassengerTrip({ user }: { user: User }) {
         catch { setError(t('trip.restoreError')); }
         await current.reload();
       }
-    } finally { setBusy(false); lock.current = false; }
+    } finally { setAction(''); lock.current = false; }
   }
   const selectedStop = stops.data?.paraderos.find(item => item.id === selected);
   const step = request ? 2 : link ? 1 : 0;
@@ -98,12 +187,19 @@ function PassengerTrip({ user }: { user: User }) {
     <Text style={styles.subtitle}>{t(link ? 'trip.linkedHelp' : 'trip.board')}</Text>
     <Steps current={step} />
     {current.loading && !current.data && !current.error && <SkeletonRows count={3} />}
-    {!!current.error && <Notice message={current.error} stale={!!current.data} retry={current.reload} />}
+    {!!current.error && <Notice message={current.error} stale={!!current.data} retry={busy ? undefined : current.reload} />}
     <StepTransition stepKey={step}><View style={{ gap: 22 }}>
       {current.data && !link && <View style={styles.panel}>
         <Icon name="bus-outline" size={30} color={theme.action} /><Text style={styles.section}>{t('trip.link')}</Text>
         <Field label={t('trip.code')} value={code} onChangeText={setCode} autoCapitalize="characters" autoCorrect={false} returnKeyType="done" onSubmitEditing={() => { Keyboard.dismiss(); if (code.trim() && !busy) void linkVehicle(); }} placeholder={t('trip.codeHint')} editable={!busy} />
-        <Button title={t('trip.linkAction')} onPress={() => void linkVehicle()} busy={busy} />
+        <Button title={t('trip.linkAction')} onPress={() => void linkVehicle()} busy={action === 'link'} disabled={busy || !code.trim()} />
+        <Button title={t('trip.nearby')} onPress={findNearby} busy={locating || action === 'nearby'} disabled={busy} secondary />
+        {proximity && ['denied', 'unavailable', 'insecure'].includes(location.status) && <Notice message={t('trip.locationError')} />}
+        {nearby?.vehicles.length === 0 && <Notice kind="info" message={t('trip.noNearby')} />}
+        {nearby?.vehicles.map(vehicle => <Button key={vehicle.servicio_id} secondary disabled={busy}
+          title={t('trip.nearbyVehicle', { code: vehicle.vehiculo, line: vehicle.linea, distance: Math.round(vehicle.distancia_m) })}
+          expanded={vehicle.servicio_id === nearbyVehicle?.servicio_id} onPress={() => setNearbyVehicle(vehicle)} />)}
+        {nearbyVehicle && <Button title={t('trip.confirmVehicle', { code: nearbyVehicle.vehiculo })} onPress={() => void linkNearby()} busy={action === 'nearbyLink'} disabled={busy} />}
       </View>}
       {link && <>
         <View style={[styles.panel, { borderWidth: 2, borderColor: theme.border }]}>
@@ -116,14 +212,19 @@ function PassengerTrip({ user }: { user: User }) {
           <Text style={styles.body}>{t('trip.destination', { name: request.paradero, code: request.paradero_codigo })}</Text>
           <Text style={styles.small}>{t('trip.receipt', { id: request.id, time })}</Text>
           <Text style={styles.body}>{t(request.estado === 'pendiente' ? 'trip.pendingHelp' : 'trip.stateHelp')}</Text>
-          {!!receipt.error && <Notice message={receipt.error} stale retry={receipt.reload} />}
-          <Button title={t('trip.refresh')} onPress={() => void receipt.reload()} busy={receipt.loading} secondary />
+          {!!receipt.error && <Notice message={receipt.error} stale retry={busy ? undefined : receipt.reload} />}
+          <Button title={t('trip.refresh')} onPress={() => void receipt.reload()} busy={receipt.loading} disabled={busy} secondary />
+          {request.estado === 'pendiente' && (confirm === 'cancel' ? <>
+            <Notice kind="info" message={t('trip.cancelConfirmHelp')} />
+            <Button title={t('trip.cancelConfirm')} onPress={() => void cancelRequest()} busy={action === 'cancel'} disabled={busy} />
+            <Button title={t('trip.keepRequest')} onPress={() => setConfirm(null)} disabled={busy} secondary />
+          </> : <Button title={t('trip.cancel')} onPress={() => { setError(''); setConfirm('cancel'); }} disabled={busy} secondary />)}
           <Text style={styles.small}>{t('trip.polling')}</Text>
         </Animated.View>}
         {link.servicio_estado !== 'activo' ? <Empty title={t('trip.ended')} text={t('trip.endedHelp')} /> : !hasActive && <>
           <Text accessibilityRole="header" style={styles.section}>{t('trip.where')}</Text><Text style={styles.subtitle}>{t('trip.chooseHelp')}</Text>
           {stops.loading && !stops.data && !stops.error && <SkeletonRows count={4} />}
-          {!!stops.error && <Notice message={stops.error} stale={!!stops.data} retry={stops.reload} />}
+          {!!stops.error && <Notice message={stops.error} stale={!!stops.data} retry={busy ? undefined : stops.reload} />}
           {stops.data?.paraderos.length === 0 && <Empty title={t('trip.empty')} text={t('trip.emptyHelp')} />}
           <View accessibilityRole="radiogroup" accessibilityLabel={t('trip.where')} style={styles.list}>
             {stops.data?.paraderos.map(stop => {
@@ -136,11 +237,17 @@ function PassengerTrip({ user }: { user: User }) {
             })}
           </View>
           {attempt && <Text style={styles.body}>{t('trip.uncertain')}</Text>}
-          <Button title={attempt ? t('trip.retry') : selectedStop ? t('trip.send', { name: selectedStop.nombre }) : t('trip.select')} onPress={() => void send()} busy={busy} disabled={!selected || !ready || !!stops.error} />
+          <Button title={attempt ? t('trip.retry') : selectedStop ? t('trip.send', { name: selectedStop.nombre }) : t('trip.select')} onPress={() => void send()} busy={action === 'send'} disabled={busy || !!confirm || !selected || !ready || !!stops.error} />
         </>}
+        {confirm === 'leave' ? <>
+          <Notice kind="info" message={t('trip.leaveConfirmHelp')} />
+          <Button title={t('trip.leaveConfirm')} onPress={() => void leave()} busy={action === 'leave'} disabled={busy} />
+          <Button title={t('trip.keepTrip')} onPress={() => setConfirm(null)} disabled={busy} secondary />
+        </> : <Button title={t('trip.leave')} disabled={busy || !!attempt || confirm === 'cancel'} secondary
+          onPress={() => { if (hasActive) void leave(); else { setError(''); setConfirm('leave'); } }} />}
       </>}
     </View></StepTransition>
     {!!error && <Notice message={error} />}
-    {attempt && <Button title={t('trip.check')} onPress={() => void current.reload()} secondary busy={current.loading} />}
+    {attempt && <Button title={t('trip.check')} onPress={() => void current.reload()} secondary busy={current.loading} disabled={busy} />}
   </View>;
 }

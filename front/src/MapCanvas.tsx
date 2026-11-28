@@ -13,11 +13,7 @@ import { isVehicleMapId, mapOverlayData, mapOverlayScript, mapSelectionMessage, 
 import { MapLoading } from './MapLoading';
 import './i18n/map';
 
-export type MapCanvasProps = BaseMapCanvasProps & {
-  onClearSelection?: () => void;
-  favoriteLineIds?: ReadonlySet<number>;
-  electricOnly?: boolean;
-};
+export type MapCanvasProps = BaseMapCanvasProps;
 
 export function MapCanvas({
   vehicles, onSelectVehicle, selectedVehicleId, stops, routes, selectedStopId, onSelectStop, onClearSelection, focusTarget,

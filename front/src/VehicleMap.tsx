@@ -1,10 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, Animated, Keyboard, Linking, PanResponder, Platform, ScrollView, Text, TextInput, useWindowDimensions, View,
 } from 'react-native';
 import { MapCanvas } from './MapCanvas';
-import type { MapCameraTarget, MapFocusTarget, MapMetadata, StopArrivals, UserLocation } from './mapTypes';
-import type { VehiclesResponse } from './types';
+import type { MapCameraTarget, MapFocusTarget, MapMetadata, MapStop, StopArrivals, UserLocation } from './mapTypes';
+import type { User, VehiclesResponse, WaitNotice } from './types';
+import { apiJson, ApiError, useIdempotentPost } from './api';
+import { useFavorites } from './favorites';
+import { usePreferences } from './preferences';
+import { storage } from './storage';
 import { useResource } from './useResource';
 import { Button, Icon, Notice, SkeletonRows, useStyles } from './ui';
 import { useTheme } from './theme';
@@ -34,6 +38,13 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
   const theme = useTheme();
   const reduced = useReducedMotion();
   const { t } = useLanguage();
+  const { highlightFavorites, showElectricOnly } = usePreferences();
+  const account = useResource<{ usuario: User }>('/auth/me');
+  const user = account.data?.usuario ?? null;
+  const favorites = useFavorites(user, highlightFavorites && (!!user || !!account.error));
+  const favoriteLineIds = useMemo(() => !highlightFavorites ? undefined : new Set(
+    user ? favorites.favorites.map(item => item.linea.id) : favorites.device.map(item => item.linea_id),
+  ), [highlightFavorites, user, favorites.favorites, favorites.device]);
   const window = useWindowDimensions();
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const resource = useResource<VehiclesResponse>('/red/vehiculos', true);
@@ -142,7 +153,7 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
       color_texto: line?.color_texto ?? vehicle.color_texto ?? theme.paper,
       electrica: line?.electrica ?? vehicle.electrica,
     };
-  }) ?? [];
+  }).filter(vehicle => !showElectricOnly || !!vehicle.electrica) ?? [];
   const routeOf = (id: number) => metadata.data?.recorridos.find((route) => route.id === id);
 
   const selected = selection.mode === 'vehicle'
@@ -161,13 +172,19 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
   const stops = metadata.data?.paraderos;
   const arrivalStop = arrivalData?.paradero ?? stops?.find((stop) => stop.id === arrivalStopId);
   // With a stop selected, only the lines that serve it can be filtered.
-  const filterLines = keepStopFilter && arrivalStop
-    ? lines.filter((line) => arrivalStop.lineas.some((served) => served.codigo === line.codigo))
-    : lines;
+  const filterLines = lines.filter(line => (!showElectricOnly || !!line.electrica) &&
+    (!keepStopFilter || !arrivalStop || arrivalStop.lineas.some(served => served.codigo === line.codigo)));
   // A filter for a line that does not serve the stop would hide everything without a visible chip; ignore it.
   const lineFilter = rawLineFilter && filterLines.some((line) => line.codigo === rawLineFilter) ? rawLineFilter : null;
+  const lineId = lineFilter ? filterLines.find(line => line.codigo === lineFilter)?.id : undefined;
+  const mapRoutes = useMemo(() => metadata.data?.recorridos.filter(route => route.id === selectedRoute?.id ||
+    (favoriteLineIds?.has(route.linea_id) && (!lineFilter || route.linea === lineFilter) &&
+      (!showElectricOnly || metadata.data?.lineas.some(line => line.id === route.linea_id && !!line.electrica)))),
+  [metadata.data, selectedRoute, favoriteLineIds, lineFilter, showElectricOnly]);
+  const effectiveMode = selection.mode === 'vehicle' && !selected && showElectricOnly ? (keepStopFilter ? 'stop' : 'all') : selection.mode;
   const upcoming = (arrivalData?.llegadas.filter((item) => item.segundos > 0) ?? [])
-    .filter((item) => selection.mode === 'vehicle' ? item.servicio_id === selection.vehicleId : !lineFilter || item.linea === lineFilter);
+    .filter(item => !showElectricOnly || !!(lines.find(line => line.id === item.linea_id)?.electrica ?? item.electrica))
+    .filter(item => effectiveMode === 'vehicle' && selection.mode === 'vehicle' ? item.servicio_id === selection.vehicleId : !lineFilter || item.linea === lineFilter);
   const selectedArrival = selected ? upcoming[0] : undefined;
   const hasSimulation = resource.data?.fuente === 'simulacion' || vehicles.some((vehicle) => vehicle.simulado);
   const upcomingIds = new Set(upcoming.map((item) => item.servicio_id));
@@ -432,6 +449,9 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
           {!!metadata.error && <Notice message={t('map.metadataError')} retry={metadata.reload} />}
           {show129 && <Notice kind="info" message={t('map.detour129')} />}
 
+          {user?.rol === 'pasajero' && !selected && arrivalStop && (
+            <StopNotice key={user.id} userId={user.id} stopId={arrivalStop.id} lineId={lineId} stops={stops} />
+          )}
           {selected ? (
             <Animated.View style={[{ gap: 12 }, cardEntrance]}>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -536,7 +556,8 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
         selectedStopId={arrivalStopId}
         onSelectStop={selectStop}
         onClearSelection={clearAllSelection}
-        routes={selectedRoute ? [selectedRoute] : undefined}
+        routes={mapRoutes}
+        favoriteLineIds={favoriteLineIds}
         focusTarget={focus}
         revealVehicles={revealVehicles}
         userLocation={userLocation.location}
@@ -623,6 +644,99 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
       </Animated.View>
     </View>
   );
+}
+
+function StopNotice({ userId, stopId, lineId, stops }: {
+  userId: number; stopId: number; lineId?: number; stops?: MapStop[];
+}) {
+  const styles = useStyles();
+  const { t } = useLanguage();
+  const location = useUserLocation();
+  const post = useIdempotentPost();
+  const storageKey = `voybus-wait-notice-${userId}`;
+  const [notice, setNotice] = useState<WaitNotice | null>(null);
+  const [now, setNow] = useState(Date.now);
+  const [action, setAction] = useState<'send' | 'cancel' | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [error, setError] = useState('');
+  const lock = useRef(false);
+  const retry = useRef<{ stopId: number; lineId?: number; location: UserLocation } | null>(null);
+  const minutes = notice ? Math.ceil((Date.parse(notice.vence_en) - now) / 60000) : 0;
+
+  useEffect(() => {
+    let mounted = true;
+    void storage.get(storageKey).then(raw => {
+      if (mounted && raw && !lock.current) setNotice(JSON.parse(raw) as WaitNotice);
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, [storageKey]);
+  useEffect(() => {
+    if (minutes <= 0 || !notice) return;
+    const nextMinute = Date.parse(notice.vence_en) - (minutes - 1) * 60000;
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, nextMinute - Date.now()));
+    return () => clearTimeout(timer);
+  }, [notice, minutes, now]);
+  useEffect(() => {
+    if (action !== 'send' || !['denied', 'unavailable', 'insecure'].includes(location.status)) return;
+    setError(t('map.noticeLocation')); setAction(null); lock.current = false;
+  }, [action, location.status, t]);
+
+  function save(value: WaitNotice | null) {
+    setNotice(value); setNow(Date.now()); setConfirmCancel(false);
+    void (value ? storage.set(storageKey, JSON.stringify(value)) : storage.remove(storageKey)).catch(() => {});
+  }
+  function send() {
+    if (lock.current) return;
+    lock.current = true; setAction('send'); setError('');
+    async function submit(position: UserLocation) {
+      retry.current = { stopId, lineId, location: position };
+      try {
+        const { aviso } = await post<{ aviso: WaitNotice }>('/viaje/avisos', { paradero_id: stopId, linea_id: lineId, ...position }, userId);
+        save(aviso); retry.current = null;
+      } catch (reason) {
+        if (reason instanceof ApiError && reason.status >= 400 && reason.status < 500) retry.current = null;
+        if (reason instanceof ApiError && reason.code === 'AVISO_ACTIVO') {
+          const existing = reason.fields.aviso as unknown as WaitNotice | undefined;
+          if (existing) save(existing);
+          setError(t('map.noticeConflict'));
+        } else if (reason instanceof ApiError && reason.code === 'VIAJE_ACTIVO') {
+          setError(t('map.noticeLinked'));
+        } else if (reason instanceof ApiError && reason.status === 422) {
+          setError(t(reason.code === 'PARADERO_NO_CERCANO' ? 'map.noticeTooFar' :
+            reason.code === 'LINEA_NO_DISPONIBLE' ? 'map.noticeLineUnavailable' : 'map.noticePrecision'));
+        } else {
+          setError((reason as Error).message);
+        }
+      } finally { setAction(null); lock.current = false; }
+    }
+    const previous = retry.current;
+    if (previous?.stopId === stopId && previous.lineId === lineId) void submit(previous.location);
+    else location.locate(found => void submit(found), false);
+  }
+  async function cancel() {
+    if (lock.current) return;
+    lock.current = true; setAction('cancel'); setError('');
+    try {
+      await apiJson('/viaje/avisos/actual', 'DELETE');
+      save(null);
+    } catch (reason) { setError((reason as Error).message); }
+    finally { setAction(null); lock.current = false; }
+  }
+
+  const busy = !!action;
+  const noticeStop = notice && notice.paradero_id !== stopId ? stops?.find(stop => stop.id === notice.paradero_id) : undefined;
+  return <View style={{ gap: 8 }}>
+    {minutes > 0 ? <>
+      <Text accessibilityLiveRegion="polite" style={styles.label}>{t('map.noticeActive', { count: minutes })}</Text>
+      {noticeStop && <Text style={styles.small}>{noticeStop.nombre} · {noticeStop.codigo}</Text>}
+      {confirmCancel ? <>
+        <Notice kind="info" message={t('map.noticeCancelHelp')} />
+        <Button title={t('map.noticeConfirmCancel')} onPress={() => void cancel()} busy={action === 'cancel'} disabled={busy} />
+        <Button title={t('map.noticeKeep')} onPress={() => setConfirmCancel(false)} secondary disabled={busy} />
+      </> : <Button title={t('map.noticeCancel')} onPress={() => setConfirmCancel(true)} secondary disabled={busy} />}
+    </> : <Button title={t('map.noticeSend')} onPress={send} busy={action === 'send'} disabled={busy} />}
+    {!!error && <Notice message={error} />}
+  </View>;
 }
 
 /** Arrival time that ticks: when the minutes change, the new value slides down into place. */

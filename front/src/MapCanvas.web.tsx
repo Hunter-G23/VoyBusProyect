@@ -5,6 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import type { MapCanvasProps as BaseMapCanvasProps } from './mapTypes';
 import { Notice } from './ui';
 import { useTheme } from './theme';
+import { usePreferences } from './preferences';
 import { useLanguage } from './i18n';
 import { useReducedMotion } from './motion';
 import { isMappablePosition, vehicleMarker, vehicleMarkerCss, vehicleMarkerTheme } from './mapMarker';
@@ -16,13 +17,15 @@ import {
 import { MapLoading } from './MapLoading';
 import './i18n/map';
 
-export type MapCanvasProps = BaseMapCanvasProps & { onClearSelection?: () => void };
+export type MapCanvasProps = BaseMapCanvasProps;
 
 export function MapCanvas({
   vehicles, onSelectVehicle, selectedVehicleId, stops, routes, selectedStopId, onSelectStop, onClearSelection, focusTarget,
-  revealVehicles, userLocation, cameraTarget, onZoomBandChange, bottomInset = 0,
+  revealVehicles, userLocation, cameraTarget, onZoomBandChange, bottomInset = 0, favoriteLineIds, electricOnly,
 }: MapCanvasProps) {
   const theme = useTheme();
+  const { showElectricOnly } = usePreferences();
+  const filterElectric = electricOnly ?? showElectricOnly;
   const reduced = useReducedMotion();
   const { t } = useLanguage();
   const label = t('map.canvas');
@@ -43,8 +46,8 @@ export function MapCanvas({
   const onClearSelectionRef = useRef(onClearSelection);
   onClearSelectionRef.current = onClearSelection;
   const overlays = useMemo(
-    () => mapOverlayData(stops, routes, selectedStopId, theme.action),
-    [stops, routes, selectedStopId, theme.action],
+    () => mapOverlayData(stops, routes, selectedStopId, theme.action, favoriteLineIds),
+    [stops, routes, selectedStopId, theme.action, favoriteLineIds],
   );
   const focus = useMemo(() => mapStopFocus(overlays.stops, focusTarget), [overlays.stops, focusTarget]);
   const overlayLayers = useMemo(() => mapOverlayLayers(theme), [theme.paper, theme.ink, theme.action, theme.onAction]);
@@ -201,7 +204,7 @@ export function MapCanvas({
     if (!instance || !loaded) return;
     const ids = new Set<number>();
     for (const vehicle of vehicles) {
-      if (!isVehicleMapId(vehicle.servicio_id) || !isMappablePosition(vehicle.posicion)) continue;
+      if ((filterElectric && !vehicle.electrica) || !isVehicleMapId(vehicle.servicio_id) || !isMappablePosition(vehicle.posicion)) continue;
       ids.add(vehicle.servicio_id);
       let marker = markers.current.get(vehicle.servicio_id);
       const { latitud, longitud } = vehicle.posicion;
@@ -240,7 +243,7 @@ export function MapCanvas({
         markers.current.delete(id);
       }
     });
-  }, [vehicles, selectedVehicleId, revealVehicles, loaded, attempt, theme.scheme, failure, label, overlayLayers, t]);
+  }, [vehicles, selectedVehicleId, revealVehicles, filterElectric, loaded, attempt, theme.scheme, failure, label, overlayLayers, t]);
 
   useEffect(() => {
     const instance = map.current;

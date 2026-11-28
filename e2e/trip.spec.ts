@@ -1,5 +1,6 @@
 ﻿import { test, expect } from '@playwright/test';
 import { login } from './helpers';
+import type { TripHistoryResponse } from '../front/src/types';
 test('trip steps expose number, name and state', async ({ page }, info) => {
   const email = `trip-${info.project.name}-${Date.now()}@example.test`;
   await page.request.post('http://localhost:3001/api/auth/registro', { data: { nombre: 'Pasajero Pasos', correo: email, contrasena: 'VoyBusDemo2026!', confirmacion: 'VoyBusDemo2026!' } });
@@ -12,4 +13,23 @@ test('trip steps expose number, name and state', async ({ page }, info) => {
   await expect(page.getByLabel('Paso 1: Vincular, Completado', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Paso 2: Destino, En curso', { exact: true })).toBeVisible();
   await expect(page.getByRole('radio').first()).toBeDisabled();
+  const destination = page.getByRole('radio', { name: /^(?!.*ya pasó$)/ }).first();
+  await destination.click();
+  await page.getByRole('button', { name: /^Solicitar parada en / }).click();
+  await expect(page.getByText('Solicitud enviada', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Me bajé', exact: true }).click();
+  await expect(page.getByText('Cancela tu solicitud activa antes de bajarte.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancelar solicitud', exact: true }).click();
+  await page.getByRole('button', { name: 'Mantener solicitud', exact: true }).click();
+  await expect(page.getByText('Solicitud enviada', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancelar solicitud', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirmar cancelación', exact: true }).click();
+  await expect(page.getByText('Solicitud cancelada', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Me bajé', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirmar que me bajé', exact: true }).click();
+  await expect(page.getByLabel('Paso 1: Vincular, En curso', { exact: true })).toBeVisible();
+  const history: TripHistoryResponse = await (await page.request.get('http://localhost:3001/api/viaje/historial')).json();
+  expect(history.vinculos).toHaveLength(1);
+  expect(history.vinculos[0].fin).toBeTruthy();
+  expect(history.solicitudes.map(request => request.estado)).toEqual(['cancelada']);
 });

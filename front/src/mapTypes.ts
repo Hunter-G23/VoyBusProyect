@@ -69,6 +69,9 @@ export type MapCanvasProps = {
   routes?: MapRoute[];
   selectedStopId?: number;
   onSelectStop?: (id: number) => void;
+  onClearSelection?: () => void;
+  favoriteLineIds?: ReadonlySet<number>;
+  electricOnly?: boolean;
   focusTarget?: MapFocusTarget;
   /** Show every listed bus at any zoom (a stop or line filter already narrowed them). */
   revealVehicles?: boolean;
@@ -79,5 +82,5 @@ export type MapCanvasProps = {
   onZoomBandChange?: (band: 'far' | 'mid' | 'near') => void;
 };
 
-export type UserLocation = { latitud: number; longitud: number };
+export type UserLocation = { latitud: number; longitud: number; precision_m: number | null };
 export type MapCameraTarget = { center: [number, number]; zoom: number; requestId: number };

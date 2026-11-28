@@ -8,10 +8,10 @@ export function useResource<T>(path: string | null, poll = false) {
   const [updated, setUpdated] = useState<Date | null>(null);
   const version = useRef(0);
   const busy = useRef(false);
-  const reload = useCallback(async () => {
-    if (!path || busy.current) return;
+  const reload = useCallback(async (supersede?: boolean) => {
+    if (!path || (busy.current && supersede !== true)) return;
     busy.current = true;
-    const current = version.current;
+    const current = ++version.current;
     setLoading(true);
     try {
       const result = await api<T>(path);
@@ -63,5 +63,13 @@ export function useResource<T>(path: string | null, poll = false) {
         document.removeEventListener("visibilitychange", tick);
     };
   }, [poll, path, reload]);
-  return { data, error, loading, updated, reload };
+  function replace(result: T) {
+    version.current++;
+    busy.current = false;
+    setData(result);
+    setError("");
+    setLoading(false);
+    setUpdated(new Date());
+  }
+  return { data, error, loading, updated, reload, replace };
 }

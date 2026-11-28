@@ -80,9 +80,18 @@ export type Request = {
   sentido: string;
 };
 export type CurrentTrip = { vinculo: Link | null; solicitud: Request | null };
+export type WaitNotice = {
+  id: number;
+  paradero_id: number;
+  linea_id: number | null;
+  creado_en: string;
+  vence_en: string;
+};
 export type Inbox = {
   servicio: {
     id: number;
+    recorrido_id: number;
+    ultima_posicion: number;
     codigo_vinculacion: string;
     patente: string;
     linea: string;
@@ -90,6 +99,7 @@ export type Inbox = {
     recorrido: string;
   } | null;
   solicitudes: Request[];
+  avisos: (WaitNotice & { paradero: string; paradero_codigo: string })[];
   paraderos: {
     destino_id: number;
     posicion: number;

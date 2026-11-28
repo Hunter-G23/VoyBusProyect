@@ -1,4 +1,6 @@
 import { Platform } from "react-native";
+import { useRef } from "react";
+import { randomUUID } from "expo-crypto";
 import { session } from "./storage";
 export const API_URL = (
   process.env.EXPO_PUBLIC_API_URL || "http://localhost:3000/api"
@@ -24,13 +26,29 @@ let onSessionExpired: (() => void) | undefined;
 export function setSessionExpired(callback?: () => void) {
   onSessionExpired = callback;
 }
-export async function api<T>(path: string, body?: unknown): Promise<T> {
-  return requestJson<T>(path, body === undefined ? "GET" : "POST", body);
+export async function api<T>(path: string, body?: unknown, options?: { idempotencyKey?: string }): Promise<T> {
+  return requestJson<T>(path, body === undefined ? "GET" : "POST", body, options?.idempotencyKey);
+}
+export function useIdempotentPost() {
+  const pending = useRef<{ action: string; key: string } | null>(null);
+  return async function post<T>(path: string, body: object, scope?: number): Promise<T> {
+    const action = JSON.stringify([path, body, scope]);
+    const attempt = pending.current?.action === action ? pending.current : { action, key: randomUUID() };
+    pending.current = attempt;
+    try {
+      const result = await api<T>(path, body, { idempotencyKey: attempt.key });
+      if (pending.current === attempt) pending.current = null;
+      return result;
+    } catch (error) {
+      if (error instanceof ApiError && error.status >= 400 && error.status < 500 && pending.current === attempt) pending.current = null;
+      throw error;
+    }
+  };
 }
 export function apiJson<T>(path: string, method: "PUT" | "PATCH" | "DELETE", body?: unknown): Promise<T> {
   return requestJson<T>(path, method, body);
 }
-async function requestJson<T>(path: string, method: string, body?: unknown): Promise<T> {
+async function requestJson<T>(path: string, method: string, body?: unknown, idempotencyKey?: string): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
   try {
@@ -40,6 +58,7 @@ async function requestJson<T>(path: string, method: string, body?: unknown): Pro
       method,
       headers: {
         "Content-Type": "application/json",
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
         ...(token && Platform.OS !== "web"
           ? { Authorization: "Bearer " + token }
           : {}),

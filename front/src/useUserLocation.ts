@@ -10,23 +10,23 @@ export function useUserLocation() {
   const watch = useRef<Location.LocationSubscription | null>(null);
   useEffect(() => () => watch.current?.remove(), []);
 
-  async function locate(onFound: (location: UserLocation) => void) {
+  async function locate(onFound: (location: UserLocation) => void, watchPosition = true) {
     setStatus('locating');
     try {
       if (!(await Location.hasServicesEnabledAsync())) { console.warn('[ubicacion] servicios de ubicación apagados'); setStatus('unavailable'); return; }
       const permission = await Location.requestForegroundPermissionsAsync();
       console.log('[ubicacion] permiso', permission.status, 'puede volver a preguntar:', permission.canAskAgain);
       if (permission.status !== 'granted') { setStatus('denied'); return; }
-      const read = ({ coords }: Location.LocationObject) => ({ latitud: coords.latitude, longitud: coords.longitude });
+      const read = ({ coords }: Location.LocationObject) => ({ latitud: coords.latitude, longitud: coords.longitude, precision_m: coords.accuracy });
       // A cold GPS fix can hang indoors: fall back to the last known position after 12 s.
       const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 12000));
-      const position = await Promise.race([Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }), timeout])
-        ?? await Location.getLastKnownPositionAsync();
+      const position = await Promise.race([Location.getCurrentPositionAsync({ accuracy: watchPosition ? Location.Accuracy.Balanced : Location.Accuracy.High }), timeout])
+        ?? (watchPosition ? await Location.getLastKnownPositionAsync() : null);
       console.log('[ubicacion] posición', position ? 'obtenida' : 'no disponible');
       if (!position) { setStatus('unavailable'); return; }
       const found = read(position);
       setLocation(found); setStatus('ready'); onFound(found);
-      watch.current ??= await Location.watchPositionAsync(
+      if (watchPosition) watch.current ??= await Location.watchPositionAsync(
         { accuracy: Location.Accuracy.Balanced, distanceInterval: 10 },
         (next) => setLocation(read(next)),
       );
@@ -35,5 +35,5 @@ export function useUserLocation() {
       setStatus('unavailable');
     }
   }
-  return { status, location, locate: (onFound: (location: UserLocation) => void) => void locate(onFound) };
+  return { status, location, locate: (onFound: (location: UserLocation) => void, watchPosition?: boolean) => void locate(onFound, watchPosition) };
 }

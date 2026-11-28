@@ -1,6 +1,7 @@
 ﻿import { test, expect } from '@playwright/test';
 import { login } from './helpers';
-import type { Line, Route, Stop } from '../front/src/types';
+import { randomUUID } from 'node:crypto';
+import type { Inbox, Line, Route, Stop } from '../front/src/types';
 test('nueve requisitos integrados, persistencia y errores recuperables', async ({ page, browser }, testInfo) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
@@ -46,12 +47,17 @@ test('nueve requisitos integrados, persistencia y errores recuperables', async (
   await expect(page.getByRole('radio', { name: `${passed.codigo}, ${passed.nombre}, ya pasó`, exact: true })).toBeDisabled();
   await page.getByRole('radio', { name: `${destination.codigo}, ${destination.nombre}`, exact: true }).click();
   let receiptId: number | undefined;
+  let originalKey: string | undefined;
   await page.route('**/api/viaje/solicitudes', async route => {
+    originalKey = route.request().headers()['idempotency-key'];
     const response = await route.fetch(); receiptId = (await response.json()).solicitud.id; await route.abort('failed');
   }, { times: 1 });
   await page.getByRole('button', { name: `Solicitar parada en ${destination.nombre}`, exact: true }).click();
   await expect(page.getByText('Hay un envío sin confirmar.', { exact: false })).toBeVisible();
+  const retry = page.waitForRequest(request => request.url().endsWith('/api/viaje/solicitudes') && request.method() === 'POST');
   await page.getByRole('button', { name: 'Reintentar envío', exact: true }).click();
+  expect(originalKey).toMatch(/^[0-9a-f-]{36}$/i);
+  expect((await retry).headers()['idempotency-key']).toBe(originalKey);
   await expect(page.getByText('Solicitud enviada', { exact: true })).toBeVisible();
   await expect(page.getByText(`Solicitud #${receiptId}`, { exact: false })).toBeVisible();
   const history = await (await page.request.get('http://localhost:3001/api/viaje/historial')).json();
@@ -70,5 +76,63 @@ test('nueve requisitos integrados, persistencia y errores recuperables', async (
   await expect(driver.getByRole('heading', { name: 'Solicitudes de parada', exact: true })).toBeVisible();
   await expect(driver.getByText(`#${receiptId}`, { exact: true })).toBeVisible();
   await driver.screenshot({ path: testInfo.outputPath('conductor.png'), fullPage: true });
+  const driverReceipt = driver.getByTestId(`driver-request-${receiptId}`);
+  await driverReceipt.getByRole('button', { name: 'Reconocer', exact: true }).click();
+  await expect(page.getByText('Reconocida por el conductor', { exact: true })).toBeVisible();
+  await driverReceipt.getByRole('button', { name: 'Atendida', exact: true }).click();
+  await expect(page.getByText('Solicitud atendida', { exact: true })).toBeVisible();
+  await expect(driverReceipt).toHaveCount(0);
   await context.close(); expect(errors).toEqual([]);
+});
+
+test('el conductor inicia un servicio, avanza y confirma el cierre', async ({ page }) => {
+  const api = 'http://localhost:3001/api';
+  await page.goto('/');
+  await login(page, 'conductor2@example.test');
+  const getInbox = async (): Promise<Inbox> => (await page.request.get(`${api}/conductor/servicio/solicitudes`)).json();
+  const original = (await getInbox()).servicio!;
+  const close = page.getByRole('button', { name: 'Cerrar servicio', exact: true });
+  const confirm = page.getByRole('button', { name: 'Confirmar cierre', exact: true });
+  const noService = page.getByText('Sin servicio asignado', { exact: true });
+  const active = page.getByText('Servicio activo', { exact: true });
+  const options = async () => (await page.request.get(`${api}/conductor/opciones`)).json();
+  const originalVehicle = (available: { vehiculos: { id: number; codigo_vinculacion: string; patente: string }[] }) =>
+    available.vehiculos.find(item => item.codigo_vinculacion === original.codigo_vinculacion)!;
+  const post = async (path: string, data: object) => {
+    const response = await page.request.post(`${api}/conductor/servicio${path}`, { data, headers: { 'Idempotency-Key': randomUUID() } });
+    expect(response.ok()).toBeTruthy();
+  };
+  try {
+    await post('/cerrar', {});
+    await expect(noService).toBeVisible();
+    const available = await options();
+    const vehicle = originalVehicle(available);
+    const route = available.recorridos.find((item: Route) => item.id === original.recorrido_id);
+    const start = page.getByRole('button', { name: 'Iniciar servicio', exact: true });
+    await expect(start).toBeDisabled();
+    await page.getByRole('button', { name: 'Elegir vehículo', exact: true }).click();
+    await page.getByRole('button', { name: `${vehicle.codigo_vinculacion} · ${vehicle.patente}`, exact: true }).click();
+    await page.getByRole('button', { name: 'Elegir recorrido', exact: true }).click();
+    await page.getByRole('button', { name: `Línea ${route.linea} · ${route.nombre} · ${route.sentido}`, exact: true }).click();
+    await start.click();
+    await expect(active).toBeVisible();
+    const advance = page.getByRole('button', { name: /^Avanzar a / });
+    await expect(advance).toBeEnabled();
+    const nextStop = (await advance.innerText()).trim().replace('Avanzar a ', '');
+    await advance.click();
+    await expect(page.getByText(`Paradero actual: ${nextStop}`, { exact: true })).toBeVisible();
+    await close.click();
+    await page.getByRole('button', { name: 'Mantener servicio', exact: true }).click();
+    await expect(active).toBeVisible();
+    await close.click();
+    await confirm.click();
+    await expect(noService).toBeVisible();
+  } finally {
+    const current = (await getInbox()).servicio;
+    if (current?.id !== original.id) {
+      if (current) await post('/cerrar', {});
+      await post('', { vehiculo_id: originalVehicle(await options()).id, recorrido_id: original.recorrido_id });
+      if (original.ultima_posicion > 0) await post('/avance', { posicion: original.ultima_posicion });
+    }
+  }
 });
