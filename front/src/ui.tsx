@@ -122,22 +122,12 @@ export function FavoriteButton({ saved, onPress, ...props }: Omit<ButtonProps, "
   } />;
 }
 
-export function MenuRow({ title, icon, onPress, expanded }: {
-  title: string; icon: IconName; onPress: () => void; expanded?: boolean;
+export function MenuRow({ title, icon, onPress }: {
+  title: string; icon: IconName; onPress: () => void;
 }) {
   const theme = useTheme();
-  const reduced = useReducedMotion();
-  const rotation = useRef(new Animated.Value(expanded ? 1 : 0)).current;
-  useLayoutEffect(() => {
-    if (expanded === undefined) return;
-    const target = expanded ? 1 : 0;
-    if (reduced) { rotation.setValue(target); return; }
-    const animation = Animated.timing(rotation, { toValue: target, duration: motion.fast, easing: motion.easing, useNativeDriver });
-    animation.start();
-    return () => animation.stop();
-  }, [expanded, reduced, rotation]);
   return <ScalePressable accessibilityRole="button" accessibilityLabel={title}
-    accessibilityState={{ expanded }} onPress={onPress}
+    onPress={onPress}
     style={({ focused, pressed }: PressState) => [{
       minHeight: 48, minWidth: 48, paddingHorizontal: 12, paddingVertical: 8,
       borderRadius: 8, borderWidth: 1, borderColor: theme.border, backgroundColor: theme.paper,
@@ -146,11 +136,7 @@ export function MenuRow({ title, icon, onPress, expanded }: {
     <Icon name={icon} />
     <Text style={{ flex: 1, minWidth: 0, fontFamily: theme.fonts.semibold, fontWeight: theme.fonts.semibold ? undefined : "600",
       fontSize: 18, color: theme.ink }}>{title}</Text>
-    {expanded === undefined || reduced
-      ? <Icon name={expanded === undefined ? "chevron-forward" : expanded ? "chevron-up" : "chevron-down"} size={20} />
-      : <Animated.View style={{ transform: [{ rotate: rotation.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "180deg"] }) }] }}>
-        <Icon name="chevron-down" size={20} />
-      </Animated.View>}
+    <Icon name="chevron-forward" size={20} />
   </ScalePressable>;
 }
 
@@ -205,7 +191,7 @@ export function Field({ label, error, ...props }: TextInputProps & { label: stri
   </View>;
 }
 
-export type NoticeKind = "error" | "stale" | "info" | "simulated";
+export type NoticeKind = "error" | "stale" | "info" | "success" | "simulated";
 export function Notice({ message, retry, stale = false, kind }: { message: string; retry?: () => unknown; stale?: boolean; kind?: NoticeKind }) {
   const theme = useTheme();
   const [retrying, setRetrying] = useState(false);
@@ -217,8 +203,8 @@ export function Notice({ message, retry, stale = false, kind }: { message: strin
   const type = kind ?? (stale ? "stale" : "error");
   const entrance = useFadeSlideEntrance(type, -4);
   const color = type === "error" ? theme.error : type === "simulated" ? theme.signalInk : theme.ink;
-  const icons: Record<NoticeKind, IconName> = { error: "alert-circle-outline", stale: "time-outline", info: "information-circle-outline", simulated: "navigate-outline" };
-  return <Animated.View accessibilityRole={type === "error" ? "alert" : undefined} accessibilityLiveRegion="polite"
+  const icons: Record<NoticeKind, IconName> = { error: "alert-circle-outline", stale: "time-outline", info: "information-circle-outline", success: "checkmark-circle-outline", simulated: "navigate-outline" };
+  return <Animated.View accessibilityRole={type === "error" ? "alert" : undefined} accessibilityLiveRegion="polite" aria-live="polite"
     style={[{ gap: 10, padding: 12, borderRadius: 8, backgroundColor: type === "simulated" ? theme.signal : theme.surface }, entrance]}>
     <View style={[styles.row, { alignItems: "flex-start" }]}>
       <Icon name={icons[type]} color={color} />

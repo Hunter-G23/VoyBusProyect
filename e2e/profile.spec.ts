@@ -1,11 +1,33 @@
 import { test, expect } from '@playwright/test';
 import { login } from './helpers';
+
+test('each profile option opens a separate screen and Back returns to the menu', async ({ page }) => {
+  await page.goto('/'); await login(page);
+  await page.getByRole('button', { name: /^Perfil:/ }).click();
+  const options = ['Editar perfil', 'Historial de viajes', 'Preferencias', 'Privacidad', 'Seguridad'];
+  for (const title of options) {
+    await page.getByRole('button', { name: title, exact: true }).click();
+    const heading = page.getByRole('heading', { name: title, exact: true });
+    await expect(heading).toBeVisible();
+    await expect(heading).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Salir', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Volver', exact: true }).click();
+    await expect(page.getByRole('button', { name: title, exact: true })).toBeVisible();
+    await expect(heading).toHaveCount(0);
+  }
+  await page.getByRole('button', { name: 'Volver', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Editar perfil', exact: true })).toHaveCount(0);
+});
+
 test('profile edits name and persists language/theme; wrong password keeps session', async ({ page }) => {
   await page.goto('/'); await login(page);
   await page.getByRole('button', { name: /^Perfil:/ }).click();
-  await page.getByRole('button', { name: 'Mi perfil', exact: true }).click();
+  await page.getByRole('button', { name: 'Editar perfil', exact: true }).click();
   await page.getByLabel('Nombre', { exact: true }).fill('Pasajero Perfil');
   await page.getByRole('button', { name: 'Guardar nombre', exact: true }).click();
+  await expect(page.getByText('Cambios guardados.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Volver', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Pasajero Perfil', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Seguridad', exact: true }).click();
   await page.getByLabel('Contraseña actual', { exact: true }).fill('incorrecta');
@@ -13,6 +35,7 @@ test('profile edits name and persists language/theme; wrong password keeps sessi
   await page.getByLabel('Confirmar nueva contraseña', { exact: true }).fill('VoyBusNueva2026!');
   await page.getByRole('button', { name: 'Cambiar contraseña', exact: true }).click();
   await expect(page.getByText('La contraseña actual no es correcta.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Volver', exact: true }).click();
   await expect(page.getByRole('button', { name: /^Perfil:/ })).toBeVisible();
   await page.getByRole('button', { name: 'Preferencias', exact: true }).click();
   await page.getByRole('radio', { name: 'Oscuro', exact: true }).click();
@@ -48,7 +71,7 @@ test('password change renews this session and closes another session', async ({ 
 test('profile accepts a square photo and removes it', async ({ page }) => {
   await page.goto('/'); await login(page);
   await page.getByRole('button', { name: /^Perfil:/ }).click();
-  await page.getByRole('button', { name: 'Mi perfil', exact: true }).click();
+  await page.getByRole('button', { name: 'Editar perfil', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Cambiar foto', exact: true }).click();
   const upload = page.waitForResponse(response => response.url().includes('/auth/me/foto') && response.request().method() === 'PUT');

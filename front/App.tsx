@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  Animated, KeyboardAvoidingView, Platform, Pressable, SafeAreaView, Text, useWindowDimensions, View,
+  Animated, findNodeHandle, Keyboard, KeyboardAvoidingView, Platform, Pressable, SafeAreaView, Text, TextInput, useWindowDimensions, View,
+  type GestureResponderEvent,
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
@@ -13,7 +14,7 @@ import type { MapFocusTarget } from "./src/mapTypes";
 import { Auth } from "./src/Auth";
 import { Lines } from "./src/Lines";
 import { Favorites } from "./src/FavoritesScreen";
-import { GuestSettings, Profile } from "./src/Profile";
+import { GuestSettings, Profile, type ProfileSection } from "./src/Profile";
 import { AdminLines } from "./src/AdminLines";
 import { VehicleMap } from "./src/VehicleMap";
 import { Trip } from "./src/Trip";
@@ -93,6 +94,18 @@ type ShellProps = {
   screen: Screen; setScreen: (screen: Screen) => void; auth: boolean; setAuth: (auth: boolean) => void;
   boot: boolean; error: string; clearError: () => void; logout: () => Promise<void>;
 };
+const DismissArea = Platform.OS === "web" ? View : Pressable;
+const dismissAreaProps = Platform.OS === "web" ? {} : { accessible: false, onPress: Keyboard.dismiss };
+
+function dismissKeyboardOnTap(event: GestureResponderEvent) {
+  const focused = TextInput.State.currentlyFocusedInput();
+  if (!focused || event.nativeEvent.touches.length || event.target === focused || event.nativeEvent.target === findNodeHandle(focused)) return;
+  // Let a tapped field take focus before deciding whether to dismiss the current one.
+  setTimeout(() => {
+    if (TextInput.State.currentlyFocusedInput() === focused) Keyboard.dismiss();
+  }, 0);
+}
+
 function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, boot, error, clearError, logout }: ShellProps) {
   const theme = useTheme();
   const language = useLanguage();
@@ -102,6 +115,7 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
   const { notification, dismiss } = useInAppNotice();
   const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>();
   const [photoReady, setPhotoReady] = useState(false);
+  const [profileSection, setProfileSection] = useState<ProfileSection | null>(null);
   const [selectedLine, setSelectedLine] = useState<Line | null>(null);
   const [mapTarget, setMapTarget] = useState<MapFocusTarget>();
   const mapRequestId = useRef(0);
@@ -151,13 +165,21 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
     });
     return () => scrollY.removeListener(listener);
   }, [scrollY, divider, reduced]);
-  function resetLineScroll() {
+  function resetContentScroll() {
     scroll.current?.scrollTo({ y: 0, animated: false });
     scrollOffset.current = 0;
     scrollY.setValue(0);
   }
-  const login = () => { setScreen("main"); setAuth(true); };
+  function selectProfileSection(section: ProfileSection | null) {
+    resetContentScroll();
+    setProfileSection(section);
+  }
+  function dismissKeyboard() {
+    if (Platform.OS !== "web") Keyboard.dismiss();
+  }
+  const login = () => { dismissKeyboard(); setScreen("main"); setAuth(true); };
   const goTab = (value: Tab) => {
+    dismissKeyboard();
     if (value !== "map") setMapTarget(undefined);
     setScreen("main"); setTab(value);
   };
@@ -165,7 +187,9 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
     setMapTarget({ stopId: stop.paradero_id, routeId: route.id, requestId: ++mapRequestId.current });
     goTab("map");
   }
-  const preferenceError = language.error || notifications.error || (theme.storageError ? t("common.storageError") : "");
+  const isProfile = !boot && !auth && screen === "profile" && !!user;
+  const isProfileSection = isProfile && profileSection !== null;
+  const preferenceError = isProfile ? "" : language.error || notifications.error || (theme.storageError ? t("common.storageError") : "");
   const isMap = !boot && !auth && screen === "main" && user?.rol !== "conductor" && tab === "map";
   const notices = (!!error || !!preferenceError || !!notification) ? (
     <View style={{ padding: 16, paddingBottom: 0, gap: 12 }}>
@@ -180,7 +204,7 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
   return <SafeAreaView style={{ flex: 1, backgroundColor: theme.background }}>
     <StatusBar style={theme.scheme === "dark" ? "light" : "dark"} />
     <View style={{ flex: 1 }}>
-      <View style={{ backgroundColor: theme.paper }}>
+      {!isProfileSection && <DismissArea {...dismissAreaProps} style={{ backgroundColor: theme.paper }}>
         <View style={{ width: "100%", maxWidth: 960, alignSelf: "center", paddingHorizontal: 16, paddingVertical: 4,
           flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
           <View style={{ flex: 1, flexDirection: "row", alignItems: "center", minWidth: 85 }}>
@@ -191,10 +215,10 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
             <Text style={{ fontFamily: theme.fonts.semibold, fontSize: 12, color: theme.muted }}>{t("common.city")}</Text>
           </View>}
           {user ? <Avatar photoUrl={photoReady && user.tiene_foto ? `${API_URL}/auth/me/foto` : null} headers={photoHeaders}
-            label={`${t("common.profile")}: ${user.nombre}`} onPress={() => { setAuth(false); setScreen("profile"); }} />
+            label={`${t("common.profile")}: ${user.nombre}`} onPress={() => { dismissKeyboard(); setProfileSection(null); setAuth(false); setScreen("profile"); }} />
             : <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
               <HeaderButton title="" accessibilityLabel={t("common.settings")} icon="settings-outline"
-                onPress={() => { setAuth(false); setScreen("settings"); }} />
+                onPress={() => { dismissKeyboard(); setAuth(false); setScreen("settings"); }} />
               <HeaderButton title={t("common.login")} icon="person-circle-outline" onPress={login} />
             </View>}
         </View>
@@ -213,13 +237,15 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
             backgroundColor: theme.action, borderWidth: 2, borderColor: theme.paper,
             transform: [{ translateX: scrollY.interpolate({ inputRange: [0, maxScroll], outputRange: [0, width - 9], extrapolate: "clamp" }) }] }} />
         </Animated.View>}
-      </View>
+      </DismissArea>}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         {isMap ? <ScreenFade transitionKey={viewKey} style={{ flex: 1, width: "100%", maxWidth: 960, alignSelf: "center" }}>
-          {notices}
-          {user?.rol === "administrador" && <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
-            <HeaderButton title={t("common.adminLines")} onPress={() => setScreen("admin")} />
-          </View>}
+          <DismissArea {...dismissAreaProps}>
+            {notices}
+            {user?.rol === "administrador" && <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
+              <HeaderButton title={t("common.adminLines")} onPress={() => setScreen("admin")} />
+            </View>}
+          </DismissArea>
           <View style={{ flex: 1, minHeight: 0 }}>
             <VehicleMap focusTarget={mapTarget} />
           </View>
@@ -227,7 +253,8 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
           : <Animated.ScrollView key={viewKey} ref={scroll} onScroll={onScroll} scrollEventThrottle={16}
             onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
             onContentSizeChange={(_width, height) => setContentHeight(height)}
-            contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+            contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "web" ? "none" : "on-drag"}
+            onTouchEnd={Platform.OS === "web" ? undefined : dismissKeyboardOnTap}>
             <ScrollContext.Provider value={scrollState}>
             <ScreenFade transitionKey={viewKey} style={{ flex: 1, width: "100%", maxWidth: 960, alignSelf: "center" }}>
               <View collapsable={false} ref={scrollContent} style={{ flex: 1 }}>
@@ -236,6 +263,7 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
                 setUser(value); setAuth(false); setScreen("main"); clearError();
               }} onBack={() => setAuth(false)} />
                 : screen === "profile" && user ? <Profile user={user} onUserChange={setUser} onLogout={logout}
+                  section={profileSection} onSectionChange={selectProfileSection}
                   onBack={() => setScreen("main")} onFavorites={user.rol === "conductor" ? undefined : () => goTab("favorites")} />
                 : screen === "admin" && user?.rol === "administrador" ? <AdminLines onBack={() => setScreen("main")} />
                 : screen === "settings" && !user ? <GuestSettings onBack={() => setScreen("main")} onLogin={login} />
@@ -245,7 +273,7 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
                     <HeaderButton title={t("common.adminLines")} onPress={() => setScreen("admin")} />
                   </View>}
                   {tab === "lines" ? <Lines selectedLine={selectedLine} user={user} onLogin={login} onTrip={() => goTab("trip")} onOpenStop={openStop}
-                    onLineNavigation={resetLineScroll} />
+                    onLineNavigation={resetContentScroll} />
                     : tab === "favorites" ? <Favorites user={user} onLogin={login} onLines={() => { setSelectedLine(null); goTab("lines"); }} onOpenLine={(line) => { setSelectedLine(line); goTab("lines"); }} />
                       : <Trip user={user} onLogin={login} />}
                 </>}
@@ -254,9 +282,9 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
             </ScrollContext.Provider>
           </Animated.ScrollView>}
       </KeyboardAvoidingView>
-      {!auth && user?.rol !== "conductor" && <View style={{ backgroundColor: theme.paper, borderTopWidth: 1, borderTopColor: theme.edge }}>
+      {!auth && !isProfileSection && user?.rol !== "conductor" && <DismissArea {...dismissAreaProps} style={{ backgroundColor: theme.paper, borderTopWidth: 1, borderTopColor: theme.edge }}>
         <TabBar tab={tab} onChange={goTab} />
-      </View>}
+      </DismissArea>}
     </View>
   </SafeAreaView>;
 }
