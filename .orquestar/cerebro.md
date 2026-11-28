@@ -3,12 +3,15 @@
 Máximo ~60 líneas. Solo lo que NO se deduce leyendo el código.
 
 ## Estado
+- 2026-11-28 — Olas 1-2 (Codex Sol + Gemini Neon) integradas en codex/rediseno-movilidad: login Google/teléfono/correo (contrato en .orquestar/tareas/auth-contrato.md, guía docs/LOGIN.md), sesiones 30 d pasajero/conductor y 60 min admin con X-Session-Token, perfil en subpantallas, mapa con carga en fundido y toque vacío deselecciona, logo micro+rayo, pase UX. 88 backend + typecheck + 70 E2E pasaron. Pendiente: probar Google/Twilio con credenciales reales y en iPhone.
 - 2026-11-25 — Revisión R5 corregida sin commit: trazados GTFS con Douglas-Peucker 5 m (antes muestreo 1/N desviaba hasta 471 m), micros por franja de zoom con fundido (<12,5 ocultas, <14 punto, ≥14 completas; fijadas con filtro), paraderos con fundido 14,5-15, panel con cabecera fija/asa/3 alturas, filtro por línea, Mi ubicación (expo-location aprobado por el usuario), textos micros, desvío 129 y GTFS vencido avisados. Pendiente: prueba del usuario en iPhone y umbrales.
 - 2026-11-24 — R5 implementado:54 buses demo/13líneas, parada filtra futuros, micro traza recorrido/sentido, Lines->Mapa y zoom15. Typecheck,22 backend dirigidos y4 capas pasaron; usuario probará y pidió prompt para otra IA. E2E integral R5 pendiente. Expo8081/API3000 activos en192.168.1.88, bundleiOS200 actualizado. Sin merge.
 - 2026-11-24 — Costa/Pulso completos en codex/rediseno-movilidad sin merge:75 backend, typecheck, build web,36 E2E completos y20 dirigidos de mapa/a11y pasaron; último ajuste de marcadores verificó8 casos mapa. Capturas en .orquestar/logs/costa-pulso/. Pendiente iPhone nativo.
 - 2026-11-24 — v2 unida a main. Verificado: 72 tests backend, typecheck, build web, 30 e2e (Chrome). Revisión visual claro/oscuro hecha (V1) y animaciones §6.4 (V2). Pendiente: revisión del usuario en Expo Go.
 
 ## Decisiones
+- 2026-11-28 — Google con correo existente: vincula, anula la contraseña y sube sesion_version (evita pre-registro ajeno). SMS: Twilio Verify por REST o modo dev (código en consola; en producción sin Twilio 503). Aprobadas google-auth-library, expo-auth-session, expo-web-browser.
+- 2026-11-28 — Sandbox de Codex no llega a npm: instalar dependencias antes de la ola y compartir node_modules.
 - 2026-11-24 — Usuario pidió subir cambios a GitHub en rama del rediseño. Notas posteriores pendientes en docs/designs/voybus-v3-redesign.md: zoom también micros, panel plegable, filtro línea, Ver micros, ubicación y verificación de trazados. No confundirlas con correcciones ya implementadas.
 - 2026-11-24 — Diseño aprobado: Costa claro + Pulso oscuro, navegación de cuatro accesos y mapa protagonista; conservar identidad local, colores GTFS y rayo eléctrico. Referencias en docs/designs/propuestas-astra/01-costa y 03-pulso.
 - 2026-11-24 — Usuario pidió reducir buses: punto de8px centrado en coordenada y mini bus15x16 arriba/derecha, rayo eléctrico;48px solo como área táctil invisible. Código y detalle en ficha.
