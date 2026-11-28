@@ -105,7 +105,8 @@ test('el conductor inicia un servicio, avanza y confirma el cierre', async ({ pa
   };
   try {
     await post('/cerrar', {});
-    await expect(noService).toBeVisible();
+    // La bandeja se refresca cada 5 s (RF14): margen para un ciclo completo.
+    await expect(noService).toBeVisible({ timeout: 12_000 });
     const available = await options();
     const vehicle = originalVehicle(available);
     const route = available.recorridos.find((item: Route) => item.id === original.recorrido_id);

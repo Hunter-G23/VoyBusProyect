@@ -94,5 +94,5 @@ test('creating a duplicate vehicle displays an error', async ({ page }) => {
   await page.getByLabel('Código de vinculación', { exact: true }).fill(`DUP-${suffix}`);
   await page.getByRole('button', { name: 'Registrar vehículo', exact: true }).click();
 
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Ese valor ya está registrado.' })).toBeVisible();
 });
