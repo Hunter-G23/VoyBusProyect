@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Paradero</title>
+  <path fill="#000" fill-rule="evenodd" d="M72 24h112a32 32 0 0 1 32 32v80a32 32 0 0 1-32 32h-40v40h32v24H80v-24h32v-40H72a32 32 0 0 1-32-32V56a32 32 0 0 1 32-32ZM152 48l-60 60h32l-20 34.64 60-60h-32Z"/>
+</svg>
