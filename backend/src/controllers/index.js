@@ -218,6 +218,7 @@ function controllers(services, config) {
     nearby: (req, res) => res.json(services.viaje.nearby(req.query)),
     linkNearby: post(services.viaje.linkNearby),
     createNotice: post(services.viaje.createNotice),
+    currentNotice: (req, res) => res.json(services.viaje.currentNotice(req.user.id)),
     cancelNotice: (req, res) => {
       services.viaje.cancelNotice(req.user.id);
       res.status(204).end();

@@ -359,6 +359,18 @@ test("RF19 limita a diez intentos por pasajero en una ventana de diez minutos", 
   assert.equal((await post(nearbyLink, 1, body)).status, 201);
 });
 
+test("aviso actual devuelve el aviso del pasajero y expira al vencer", async () => {
+  const path = notices + "/actual";
+  assert.deepEqual((await get(path, 1)).data, { aviso: null });
+  assert.equal((await get(path, 4)).status, 403);
+  const { aviso } = (await post(notices, 1, { paradero_id: 2, ...location() })).data;
+  assert.deepEqual((await get(path, 1)).data, { aviso });
+  assert.deepEqual((await get(path, 2)).data, { aviso: null });
+  time += 1200000;
+  assert.deepEqual((await get(path, 1)).data, { aviso: null });
+  assert.equal(db.prepare("SELECT estado FROM aviso_espera WHERE id=?").get(aviso.id).estado, "expirado");
+});
+
 test("RF20 aviso a 50 m, unicidad, bandeja por línea y atención al pasar", async () => {
   const body = { paradero_id: 2, linea_id: 1, ...location(50) };
   assert.equal(
