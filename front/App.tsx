@@ -21,10 +21,13 @@ import { VehicleMap } from "./src/VehicleMap";
 import { Trip } from "./src/Trip";
 import { Driver } from "./src/Driver";
 import { Avatar, Brand, HeaderButton, Icon, Loading, Notice, styles } from "./src/ui";
-import { ThemeProvider, light, useTheme } from "./src/theme";
+import { ThemeProvider, useTheme } from "./src/theme";
 import { LanguageProvider, t, useLanguage } from "./src/i18n";
 import { NotificationProvider, useInAppNotice, useNotificationPreferences } from "./src/notify";
-import { focusRing, motion, ScreenFade, ScrollContext, useNativeDriver, useReducedMotion, type PressState } from "./src/motion";
+import {
+  focusRing, motion, ScreenFade, ScrollContext, useNativeDriver, usePressScale, useReducedMotion,
+  type PressState, type ScreenDirection,
+} from "./src/motion";
 import { Launch } from "./src/Launch";
 
 export default function App() {
@@ -40,6 +43,8 @@ export default function App() {
 type Tab = "lines" | "map" | "favorites" | "trip";
 type Screen = "main" | "profile" | "admin" | "reports" | "settings";
 type AuthNotice = "sessionExpired" | "googleLinked" | "accountDeleted";
+const tabOrder: Record<Tab, number> = { map: 0, lines: 1, favorites: 2, trip: 3 };
+
 function SessionApp() {
   const [user, setUser] = useState<User | null>(null);
   const [tab, setTab] = useState<Tab>("lines");
@@ -53,7 +58,7 @@ function SessionApp() {
   const appIn = useRef(new Animated.Value(0)).current;
   function reveal() {
     Animated.timing(appIn, {
-      toValue: 1, duration: reduced ? motion.reduced : motion.appIn, easing: motion.easing, useNativeDriver,
+      toValue: 1, duration: reduced ? motion.reduced : motion.appIn, easing: motion.easeOut, useNativeDriver,
     }).start();
   }
   useEffect(() => {
@@ -93,7 +98,7 @@ function SessionApp() {
   return <LanguageProvider user={user}><NotificationProvider user={user}>
     <View style={{ flex: 1 }}>
       <Animated.View style={{ flex: 1, opacity: appIn,
-        transform: reduced ? [] : [{ translateY: appIn.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }}>
+        transform: reduced ? [] : [{ translateY: appIn.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] }}>
         <Shell user={user} setUser={setUser} tab={tab} setTab={setTab} screen={screen} setScreen={setScreen}
           auth={auth} setAuth={setAuth} boot={boot} error={error} authNotice={authNotice}
           onAuthDone={(value, linked) => {
@@ -137,6 +142,16 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
   const [selectedLine, setSelectedLine] = useState<Line | null>(null);
   const [mapTarget, setMapTarget] = useState<MapFocusTarget>();
   const mapRequestId = useRef(0);
+  const prevNav = useRef({ tab, screen, auth });
+  const inLayer = auth || screen !== "main";
+  const wasInLayer = prevNav.current.auth || prevNav.current.screen !== "main";
+  let screenDirection: ScreenDirection = "up";
+  if (inLayer && !wasInLayer) screenDirection = "up";
+  else if (!inLayer && wasInLayer) screenDirection = "down";
+  else if (!inLayer && tab !== prevNav.current.tab) {
+    screenDirection = tabOrder[tab] > tabOrder[prevNav.current.tab] ? "right" : "left";
+  }
+  useEffect(() => { prevNav.current = { tab, screen, auth }; }, [tab, screen, auth]);
   useEffect(() => {
     let mounted = true;
     setPhotoReady(false);
@@ -178,7 +193,7 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
       dividerVisible.current = visible;
       Animated.timing(divider, {
         toValue: visible ? 1 : 0, duration: reduced ? motion.reduced : motion.fast,
-        easing: motion.easing, useNativeDriver,
+        easing: motion.easeOut, useNativeDriver,
       }).start();
     });
     return () => scrollY.removeListener(listener);
@@ -260,7 +275,7 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
         </Animated.View>}
       </DismissArea>}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        {isMap ? <ScreenFade transitionKey={viewKey} style={{ flex: 1, width: "100%", maxWidth: 960, alignSelf: "center" }}>
+        {isMap ? <ScreenFade transitionKey={viewKey} direction={screenDirection} style={{ flex: 1, width: "100%", maxWidth: 960, alignSelf: "center" }}>
           <DismissArea {...dismissAreaProps}>
             {notices}
             {user?.rol === "administrador" && <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
@@ -277,7 +292,7 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
             contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "web" ? "none" : "on-drag"}
             onTouchEnd={Platform.OS === "web" ? undefined : dismissKeyboardOnTap}>
             <ScrollContext.Provider value={scrollState}>
-            <ScreenFade transitionKey={viewKey} style={{ flex: 1, width: "100%", maxWidth: 960, alignSelf: "center" }}>
+            <ScreenFade transitionKey={viewKey} direction={screenDirection} style={{ flex: 1, width: "100%", maxWidth: 960, alignSelf: "center" }}>
               <View collapsable={false} ref={scrollContent} style={{ flex: 1 }}>
               {notices}
               {boot ? <View style={styles.page}><Loading /></View> : auth ? <Auth onDone={onAuthDone} onBack={() => setAuth(false)} />
@@ -310,26 +325,54 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
 }
 
 const tabs = [
-  { key: "map", icon: "map-outline" }, { key: "lines", icon: "list-outline" },
-  { key: "favorites", icon: "star-outline" }, { key: "trip", icon: "navigate-outline" },
+  { key: "map", icon: "map-outline", activeIcon: "map" },
+  { key: "lines", icon: "list-outline", activeIcon: "list" },
+  { key: "favorites", icon: "star-outline", activeIcon: "star" },
+  { key: "trip", icon: "navigate-outline", activeIcon: "navigate" },
 ] as const;
-/** Tab icon that pops (small spring) when its tab becomes active. */
-function TabIcon({ name, active }: { name: React.ComponentProps<typeof Icon>["name"]; active: boolean }) {
+
+/** Tab icon with a subtle settle spring when its tab becomes active. */
+function TabIcon({ icon, activeIcon, active }: {
+  icon: React.ComponentProps<typeof Icon>["name"];
+  activeIcon: React.ComponentProps<typeof Icon>["name"];
+  active: boolean;
+}) {
   const theme = useTheme();
   const reduced = useReducedMotion();
   const scale = useRef(new Animated.Value(1)).current;
   const first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
-    if (!active || reduced) return;
-    scale.setValue(0.7);
-    const pop = Animated.spring(scale, { toValue: 1, friction: 4, tension: 160, useNativeDriver });
+    scale.stopAnimation();
+    if (!active || reduced) { scale.setValue(1); return; }
+    scale.setValue(0.9);
+    const pop = Animated.spring(scale, { toValue: 1, damping: 16, stiffness: 280, mass: 0.8, useNativeDriver });
     pop.start();
     return () => pop.stop();
   }, [active, reduced, scale]);
-  return <Animated.View style={{ transform: [{ scale }] }}>
-    <Icon name={name} color={active ? theme.action : theme.muted} size={20} />
+  return <Animated.View style={{ transform: reduced ? [] : [{ scale }] }}>
+    <Icon name={active ? activeIcon : icon} color={active ? theme.action : theme.muted} size={20} />
   </Animated.View>;
+}
+
+function TabButton({ item, active, label, onPress }: {
+  item: (typeof tabs)[number]; active: boolean; label: string; onPress: () => void;
+}) {
+  const theme = useTheme();
+  const press = usePressScale({ scale: 0.96 });
+  return <Pressable accessibilityRole="tab" accessibilityLabel={label}
+    accessibilityState={{ selected: active }} aria-selected={active} onPress={onPress}
+    onPressIn={press.onPressIn} onPressOut={press.onPressOut}
+    style={({ focused }: PressState) => [{
+      flex: 1, minWidth: 48, minHeight: 58, paddingHorizontal: 2, paddingVertical: 6,
+      alignItems: "center", justifyContent: "center", borderRadius: 8,
+    }, focusRing(focused, theme.action)]}>
+    <Animated.View style={[{ alignItems: "center", justifyContent: "center", gap: 2, alignSelf: "stretch" }, press.style]}>
+      <TabIcon icon={item.icon} activeIcon={item.activeIcon} active={active} />
+      <Text style={{ fontFamily: active ? theme.fonts.bold : theme.fonts.semibold, fontSize: 13, textAlign: "center", alignSelf: "stretch",
+        color: active ? theme.action : theme.muted }}>{label}</Text>
+    </Animated.View>
+  </Pressable>;
 }
 
 function TabBar({ tab, onChange }: { tab: Tab; onChange: (tab: Tab) => void }) {
@@ -344,32 +387,33 @@ function TabBar({ tab, onChange }: { tab: Tab; onChange: (tab: Tab) => void }) {
   useLayoutEffect(() => {
     const resized = previousWidth.current !== width;
     previousWidth.current = width;
-    if (reduced || resized) x.setValue(target);
+    if (reduced || resized) {
+      x.stopAnimation();
+      x.setValue(target);
+    }
     if (resized || width === 0) return;
-    if (reduced) opacity.setValue(0);
-    const animation = Animated.timing(reduced ? opacity : x, {
-      toValue: reduced ? 1 : target, duration: reduced ? motion.reduced : motion.base,
-      easing: motion.easing, useNativeDriver,
-    });
-    animation.start();
-    return () => { animation.stop(); opacity.setValue(1); };
+    if (reduced) {
+      opacity.stopAnimation();
+      opacity.setValue(0);
+      const fade = Animated.timing(opacity, { toValue: 1, duration: motion.reduced, easing: motion.easeOut, useNativeDriver });
+      fade.start();
+      return () => { fade.stop(); opacity.setValue(1); };
+    }
+    x.stopAnimation();
+    const slide = Animated.spring(x, { toValue: target, ...motion.panelSpring, useNativeDriver });
+    slide.start();
+    return () => slide.stop();
   }, [target, width, reduced, x, opacity]);
   return <View accessibilityRole="tablist" accessibilityLabel={t("common.sections")}
     onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
     style={{ flexDirection: "row", width: "100%", maxWidth: 640, alignSelf: "center" }}>
     {width > 0 && <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden
-      style={{ position: "absolute", top: 0, bottom: 3, left: 0, width: width / tabs.length, paddingHorizontal: 3,
+      style={{ position: "absolute", top: 0, bottom: 4, left: 0, width: width / tabs.length, paddingHorizontal: 4, paddingTop: 4,
         transform: [{ translateX: x }], opacity }}>
-      <View style={{ flex: 1, borderBottomLeftRadius: 9, borderBottomRightRadius: 9, backgroundColor: theme.scheme === "dark" ? "transparent" : theme.surface }} />
+      <View style={{ flex: 1, borderRadius: 10, backgroundColor: theme.surface }} />
       <View style={{ position: "absolute", top: 0, width: 28, height: 3, borderRadius: 2, backgroundColor: theme.action, alignSelf: "center" }} />
     </Animated.View>}
-    {tabs.map((item) => <Pressable key={item.key} accessibilityRole="tab" accessibilityLabel={t(`common.tabs.${item.key}`)}
-      accessibilityState={{ selected: tab === item.key }} aria-selected={tab === item.key} onPress={() => onChange(item.key)}
-      style={({ focused, pressed }: PressState) => [{ flex: 1, minWidth: 48, minHeight: 58, paddingHorizontal: 2, paddingVertical: 6,
-        alignItems: "center", justifyContent: "center", gap: 2, borderRadius: 8, opacity: pressed ? 0.8 : 1 }, focusRing(focused, theme.action)]}>
-      <TabIcon name={item.icon} active={tab === item.key} />
-      <Text style={{ fontFamily: tab === item.key ? theme.fonts.bold : theme.fonts.semibold, fontSize: 13, textAlign: "center", alignSelf: "stretch",
-        color: tab === item.key ? theme.action : theme.muted }}>{t(`common.tabs.${item.key}`)}</Text>
-    </Pressable>)}
+    {tabs.map((item) => <TabButton key={item.key} item={item} active={tab === item.key}
+      label={t(`common.tabs.${item.key}`)} onPress={() => onChange(item.key)} />)}
   </View>;
 }
