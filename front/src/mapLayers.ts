@@ -128,10 +128,15 @@ export function isVehicleMapId(id: unknown): id is number {
   return typeof id === 'number' && Number.isInteger(id) && id !== 0;
 }
 
-export function mapSelectionMessage(message: string): { type: 'selectVehicle' | 'selectStop'; id: number } | undefined {
+export type MapSelectionMessage =
+  | { type: 'selectVehicle' | 'selectStop'; id: number }
+  | { type: 'clearSelection' };
+
+export function mapSelectionMessage(message: string): MapSelectionMessage | undefined {
   if (!message.startsWith('{')) return;
   try {
     const payload = JSON.parse(message) as { type?: unknown; id?: unknown };
+    if (payload.type === 'clearSelection') return { type: 'clearSelection' };
     if (!isVehicleMapId(payload.id)) return;
     if (payload.type === 'selectVehicle' || (payload.type === 'selectStop' && payload.id > 0)) {
       return { type: payload.type, id: payload.id };
@@ -169,22 +174,26 @@ export function mapOverlayScript(theme: OverlayTheme) {
       ${JSON.stringify(mapOverlayLayers(theme))}.forEach(layer => map.addLayer(layer));
       applyOverlays();
     });
-    map.on('click', ({point}) => {
-      if (!map.getLayer(layers[0])) return;
-      const radius = ${stopTouchRadius};
-      const box = [[point.x - radius, point.y - radius], [point.x + radius, point.y + radius]];
+    map.on('click', (event) => {
+      if (event?.originalEvent?.target?.closest?.('.voybus-marker')) return;
+      const point = event?.point;
       let closestId;
-      let closestDistance = Infinity;
-      for (const hit of map.queryRenderedFeatures(box, {layers})) {
-        if (typeof hit.id !== 'number' || hit.id <= 0 || hit.geometry.type !== 'Point') continue;
-        const center = map.project(hit.geometry.coordinates);
-        const distance = Math.hypot(center.x - point.x, center.y - point.y);
-        if (distance < closestDistance) {
-          closestDistance = distance;
-          closestId = hit.id;
+      if (point && map.getLayer(layers[0])) {
+        const radius = ${stopTouchRadius};
+        const box = [[point.x - radius, point.y - radius], [point.x + radius, point.y + radius]];
+        let closestDistance = Infinity;
+        for (const hit of map.queryRenderedFeatures(box, {layers})) {
+          if (typeof hit.id !== 'number' || hit.id <= 0 || hit.geometry.type !== 'Point') continue;
+          const center = map.project(hit.geometry.coordinates);
+          const distance = Math.hypot(center.x - point.x, center.y - point.y);
+          if (distance < closestDistance) {
+            closestDistance = distance;
+            closestId = hit.id;
+          }
         }
       }
       if (closestId !== undefined) send(JSON.stringify({type: 'selectStop', id: closestId}));
+      else send(JSON.stringify({type: 'clearSelection'}));
     });
     return {
       get hasFocused() { return focusedRequest !== undefined; },

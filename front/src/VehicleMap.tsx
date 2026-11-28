@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Animated, Linking, PanResponder, Platform, ScrollView, Text, TextInput, useWindowDimensions, View,
+  ActivityIndicator, Animated, Keyboard, Linking, PanResponder, Platform, ScrollView, Text, TextInput, useWindowDimensions, View,
 } from 'react-native';
 import { MapCanvas } from './MapCanvas';
 import type { MapCameraTarget, MapFocusTarget, MapMetadata, StopArrivals, UserLocation } from './mapTypes';
@@ -53,6 +53,7 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const searchInput = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [rawLineFilter, setLineFilter] = useState<string | null>(null);
   const [zoomBand, setZoomBand] = useState<'far' | 'mid' | 'near'>('mid');
   const [camera, setCamera] = useState<MapCameraTarget>();
@@ -196,10 +197,15 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
   const show129 = lineFilter === '129' || selected?.linea === '129';
 
   // ---- Actions
+  function dismissKeyboard() {
+    searchInput.current?.blur();
+    Keyboard.dismiss();
+  }
   function openSearch() { setSearching(true); settle('full'); }
-  function closeSearch() { setSearching(false); setQuery(''); settle('half'); }
+  function closeSearch() { dismissKeyboard(); setSearching(false); setQuery(''); settle('half'); }
 
   function selectStop(stopId: number) {
+    dismissKeyboard();
     setSelection({ mode: 'stop', stopId });
     const served = stops?.find((stop) => stop.id === stopId)?.lineas;
     if (rawLineFilter && served && !served.some((line) => line.codigo === rawLineFilter)) setLineFilter(null);
@@ -210,6 +216,7 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
   }
 
   function selectVehicle(vehicleId: number) {
+    dismissKeyboard();
     setSelection({ mode: 'vehicle', vehicleId, stopId: lastStopId });
     // Zoom in on the tapped bus (a user action, so moving the camera is expected).
     const position = vehicles.find((item) => item.servicio_id === vehicleId)?.posicion;
@@ -218,6 +225,12 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
     }
     setSearching(false);
     settle('half');
+  }
+
+  function clearAllSelection() {
+    dismissKeyboard();
+    setSelection({ mode: 'all' });
+    setFocus(undefined);
   }
 
   function clearSelection() {
@@ -299,7 +312,7 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
             borderWidth: 1, borderColor: searchFocused ? theme.action : theme.border, backgroundColor: theme.surface },
           focusRing(searchFocused, theme.action)]}>
             <Icon name="search-outline" size={18} color={theme.muted} />
-            <TextInput accessibilityRole="searchbox" accessibilityLabel={t('map.stopQuery')} autoFocus
+            <TextInput ref={searchInput} accessibilityRole="searchbox" accessibilityLabel={t('map.stopQuery')} autoFocus
               placeholder={t('map.stopQuery')} placeholderTextColor={theme.muted}
               autoCorrect={false} autoCapitalize="none" returnKeyType="search" value={query}
               onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)} onChangeText={setQuery}
@@ -509,6 +522,7 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
         stops={stops}
         selectedStopId={arrivalStopId}
         onSelectStop={selectStop}
+        onClearSelection={clearAllSelection}
         routes={selectedRoute ? [selectedRoute] : undefined}
         focusTarget={focus}
         revealVehicles={revealVehicles}

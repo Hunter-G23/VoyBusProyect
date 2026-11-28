@@ -331,3 +331,86 @@ test("bottom sheet follows a drag, settles on the nearest height and keeps its h
   await expand.click();
   await expect.poll(top).toBeLessThan(844 * 0.6);
 });
+
+test("loading overlay hides the map until loaded and then disappears", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let releaseStyle!: () => void;
+  const styleGate = new Promise<void>((resolve) => { releaseStyle = resolve; });
+  await page.route("https://tiles.openfreemap.org/styles/**", async (route) => {
+    await styleGate;
+    await route.continue();
+  });
+
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Mapa", exact: true }).click();
+
+  const overlay = page.getByTestId("map-loading-overlay");
+  const map = page.locator(".voybus-map[data-map-loaded]");
+  await expect(overlay).toBeVisible();
+  await expect(map).toHaveAttribute("data-map-loaded", "false");
+  await expect(map).toHaveCSS("opacity", "0");
+  await expect(map.locator(".voybus-marker")).toHaveCount(0);
+
+  releaseStyle();
+  await expect(map).toHaveAttribute("data-map-loaded", "true", { timeout: 25000 });
+  await expect(overlay).toHaveCount(0);
+  await expect(map).toHaveCSS("opacity", "1");
+});
+
+test("tapping an empty area of the map clears stop and vehicle selection", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const measured = new Date().toISOString();
+  const line = { id: 1, codigo: "102", nombre: "Línea 102", color: "#005BAA" };
+  const stop = { id: 91, codigo: "P091", nombre: "Estación Puerto", latitud: -23.631, longitud: -70.397, lineas: [line] };
+  const route = {
+    id: 21, linea_id: 1, linea: "102", codigo: "102", nombre: "Puerto a Terminal",
+    origen: "Puerto", destino: "Terminal", sentido: "Ida", variante: false,
+    geometria: { type: "LineString", coordinates: [[-70.397, -23.635], [-70.397, -23.631]] },
+    paraderos: [{ paradero_id: stop.id, posicion: 1, distancia_m: 100 }],
+  };
+  const vehicle = {
+    servicio_id: 10, vehiculo: "BUS102", linea: "102", recorrido_id: route.id, sentido: "Ida",
+    posicion: { latitud: -23.631, longitud: -70.397, medida_en: measured, desactualizada: false },
+  };
+  await page.route("**/api/red/mapa", (r) => r.fulfill({ json: {
+    version: "test", fuente: "test", lineas: [line], recorridos: [route], paraderos: [stop],
+  } }));
+  await page.route("**/api/red/vehiculos", (r) => r.fulfill({ json: {
+    fuente: "gps", generado_en: measured, vehiculos: [vehicle],
+  } }));
+  await page.route("**/api/red/paraderos/91/llegadas", (r) => r.fulfill({ json: {
+    paradero: stop, generado_en: measured, fuente: "gps", llegadas: [{
+      servicio_id: vehicle.servicio_id, vehiculo: vehicle.vehiculo, linea: "102", linea_id: 1, recorrido_id: route.id,
+      sentido: "Ida", destino: "Terminal", minutos: 3, segundos: 180, distancia_m: 1000, origen: "estimacion",
+    }],
+  } }));
+
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Mapa", exact: true }).click();
+  const map = page.locator('.voybus-map[data-map-loaded="true"]');
+  await expect(map).toBeVisible({ timeout: 25000 });
+  const canvas = map.locator("canvas");
+
+  // Select a stop and clear it by tapping an empty area of the canvas.
+  await page.getByRole("button", { name: "Buscar paradero" }).click();
+  await page.getByRole("searchbox", { name: "Nombre o código del paradero" }).fill("estacion");
+  await page.getByRole("button", { name: "Seleccionar Estación Puerto, P091" }).click();
+  await expect(page.getByRole("heading", { name: stop.nombre })).toBeVisible();
+  await expect(map).toHaveAttribute("data-map-focused-stop", String(stop.id));
+
+  await canvas.click({ position: { x: 24, y: 24 } });
+  await expect(page.getByRole("heading", { name: "Posiciones por micro" })).toBeVisible();
+  await expect(map).not.toHaveAttribute("data-map-focused-stop", /\d/);
+
+  // Select a vehicle (coming from a stop) and verify tapping empty canvas clears all the way to 'all'.
+  await page.getByRole("button", { name: "Buscar paradero" }).click();
+  await page.getByRole("searchbox", { name: "Nombre o código del paradero" }).fill("estacion");
+  await page.getByRole("button", { name: "Seleccionar Estación Puerto, P091" }).click();
+  await page.getByRole("button", { name: "Seleccionar BUS102, línea 102" }).click();
+  await expect(page.getByRole("heading", { name: "BUS102 · Línea 102" })).toBeVisible();
+  await expect(map).toHaveAttribute("data-map-route-id", String(route.id));
+
+  await canvas.click({ position: { x: 24, y: 24 } });
+  await expect(page.getByRole("heading", { name: "Posiciones por micro" })).toBeVisible();
+  await expect(map).not.toHaveAttribute("data-map-route-id", /\d/);
+});

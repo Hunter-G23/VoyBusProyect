@@ -45,23 +45,28 @@ test('traza rutas con geometría y colores GTFS', () => {
   ]);
 });
 
-test('puente distingue paraderos positivos y buses enteros de ambos signos', () => {
+test('puente distingue paraderos positivos, buses enteros de ambos signos y clearSelection', () => {
   for (const [type, id] of [['selectVehicle', -52], ['selectVehicle', 1], ['selectStop', 4]]) {
     expect(mapSelectionMessage(JSON.stringify({ type, id }))).toEqual({ type, id });
   }
+  expect(mapSelectionMessage(JSON.stringify({ type: 'clearSelection' }))).toEqual({ type: 'clearSelection' });
   for (const [type, id] of [['selectVehicle', 0], ['selectVehicle', 1.5], ['selectStop', -52], ['selectStop', '4'], ['select', 4]]) {
     expect(mapSelectionMessage(JSON.stringify({ type, id }))).toBeUndefined();
   }
 });
 
 test('script WebView aplica capas y foco diferido una vez por solicitud', () => {
-  type Click = { point: { x: number; y: number } };
+  type Click = { point: { x: number; y: number }; originalEvent?: { target?: { closest?: (selector: string) => unknown } } };
   const events = new Map<string, (event?: Click) => void>();
   const sources = new Map<string, { setData: (data: unknown) => void }>();
   const sourceData = new Map<string, unknown>();
   const layers = new Map<string, ReturnType<typeof mapOverlayLayers>[number]>();
   const cameras: Array<{ center: number[]; zoom: number }> = [];
   const messages: string[] = [];
+  let hits: Array<{ id: number; geometry: { type: string; coordinates: [number, number] } }> = [
+    { id: 4, geometry: { type: 'Point', coordinates: [110, 110] } },
+    { id: 7, geometry: { type: 'Point', coordinates: [104, 105] } },
+  ];
   const map = {
     on: (type: string, listener: (event?: Click) => void) => events.set(type, listener),
     getSource: (id: string) => sources.get(id),
@@ -74,10 +79,7 @@ test('script WebView aplica capas y foco diferido una vez por solicitud', () => 
     queryRenderedFeatures: (box: number[][], options: { layers: string[] }) => {
       expect(box).toEqual([[76, 76], [124, 124]]);
       expect(options.layers).toEqual(stopLayerIds);
-      return [
-        { id: 4, geometry: { type: 'Point', coordinates: [110, 110] } },
-        { id: 7, geometry: { type: 'Point', coordinates: [104, 105] } },
-      ];
+      return hits;
     },
   };
   const install = new Function('map', 'send', mapOverlayScript(theme) + '\nreturn createMapOverlays(map, send);');
@@ -105,4 +107,9 @@ test('script WebView aplica capas y foco diferido una vez por solicitud', () => 
   expect(cameras[1]).toEqual({ center: [-70.40, -23.61], zoom: stopMinZoom });
   events.get('click')!({ point: { x: 100, y: 100 } });
   expect(messages.map(mapSelectionMessage)).toEqual([{ type: 'selectStop', id: 7 }]);
+  hits = [];
+  events.get('click')!({ point: { x: 100, y: 100 }, originalEvent: { target: { closest: (s) => (s === '.voybus-marker' ? {} : null) } } });
+  expect(messages).toHaveLength(1);
+  events.get('click')!({ point: { x: 100, y: 100 } });
+  expect(messages.map(mapSelectionMessage)).toEqual([{ type: 'selectStop', id: 7 }, { type: 'clearSelection' }]);
 });

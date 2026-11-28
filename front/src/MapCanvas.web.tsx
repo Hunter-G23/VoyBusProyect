@@ -1,28 +1,31 @@
 ﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { AttributionControl, Map as LibreMap, Marker, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import type { MapCanvasProps } from './mapTypes';
-import { Loading, Notice } from './ui';
+import type { MapCanvasProps as BaseMapCanvasProps } from './mapTypes';
+import { Notice } from './ui';
 import { useTheme } from './theme';
 import { useLanguage } from './i18n';
+import { useReducedMotion } from './motion';
 import { isMappablePosition, vehicleMarker, vehicleMarkerCss, vehicleMarkerTheme } from './mapMarker';
-import { applyMapPalette, mapPalette } from './mapStyle';
+import { applyMapPalette } from './mapStyle';
 import {
   emptyMapFeatures, isVehicleMapId, mapOverlayData, mapOverlayLayers, mapStopFocus, routeSourceId,
   stopImageScript, stopLayerIds, stopMinZoom, stopSourceId, stopTouchRadius, zoomBand,
 } from './mapLayers';
 import './i18n/map';
 
-export type { MapCanvasProps } from './mapTypes';
+export type MapCanvasProps = BaseMapCanvasProps & { onClearSelection?: () => void };
 
 export function MapCanvas({
-  vehicles, onSelectVehicle, selectedVehicleId, stops, routes, selectedStopId, onSelectStop, focusTarget,
+  vehicles, onSelectVehicle, selectedVehicleId, stops, routes, selectedStopId, onSelectStop, onClearSelection, focusTarget,
   revealVehicles, userLocation, cameraTarget, onZoomBandChange, bottomInset = 0,
 }: MapCanvasProps) {
   const theme = useTheme();
+  const reduced = useReducedMotion();
   const { t } = useLanguage();
   const label = t('map.canvas');
+  const loadingLabel = t('map.loading');
   const failure = t('map.error');
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<LibreMap | null>(null);
@@ -36,6 +39,8 @@ export function MapCanvas({
   onSelectRef.current = onSelectVehicle;
   const onSelectStopRef = useRef(onSelectStop);
   onSelectStopRef.current = onSelectStop;
+  const onClearSelectionRef = useRef(onClearSelection);
+  onClearSelectionRef.current = onClearSelection;
   const overlays = useMemo(
     () => mapOverlayData(stops, routes, selectedStopId, theme.action),
     [stops, routes, selectedStopId, theme.action],
@@ -57,19 +62,24 @@ export function MapCanvas({
     if (!focus) delete instance.getContainer().dataset.mapFocusedStop;
   };
   const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [showOverlay, setShowOverlay] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!container.current) return;
     let instance: LibreMap | undefined;
     let observer: ResizeObserver | undefined;
-    let loaded = false;
+    let isLoaded = false;
+    setLoaded(false);
     setLoading(true);
+    setShowOverlay(true);
     setError('');
     const timeout = setTimeout(() => {
-      if (!loaded) {
+      if (!isLoaded) {
         setLoading(false);
+        setShowOverlay(false);
         setError(failure);
       }
     }, 15000);
@@ -90,15 +100,17 @@ export function MapCanvas({
       const collapseAttribution = () => {
         container.current?.querySelector('.maplibregl-ctrl-attrib.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show');
       };
+      const activeMap = instance;
       const success = () => {
-        loaded = true;
+        if (isLoaded || !activeMap.getLayer(stopLayerIds[0]!)) return;
+        isLoaded = true;
         clearTimeout(timeout);
+        setLoaded(true);
         setLoading(false);
         setError('');
         restyle();
         collapseAttribution();
       };
-      const activeMap = instance;
       instance.on('style.load', () => {
         restyle();
         activeMap.addSource(routeSourceId, { type: 'geojson', data: emptyMapFeatures });
@@ -108,25 +120,30 @@ export function MapCanvas({
         overlayLayers.forEach((layer) => activeMap.addLayer(layer));
         syncOverlays.current(activeMap);
       });
-      instance.on('click', ({ point }) => {
-        if (!onSelectStopRef.current || !activeMap.getLayer(stopLayerIds[0]!)) return;
-        const options = { layers: stopLayerIds };
-        const touchArea: [[number, number], [number, number]] = [
-          [point.x - stopTouchRadius, point.y - stopTouchRadius],
-          [point.x + stopTouchRadius, point.y + stopTouchRadius],
-        ];
+      instance.on('click', (event) => {
+        const target = event.originalEvent?.target;
+        if (target instanceof Element && target.closest('.voybus-marker')) return;
+        const { point } = event;
         let closestId: number | undefined;
-        let closestDistance = Infinity;
-        for (const hit of activeMap.queryRenderedFeatures(touchArea, options)) {
-          if (typeof hit.id !== 'number' || hit.id <= 0 || hit.geometry.type !== 'Point') continue;
-          const center = activeMap.project(hit.geometry.coordinates as [number, number]);
-          const distance = Math.hypot(center.x - point.x, center.y - point.y);
-          if (distance < closestDistance) {
-            closestDistance = distance;
-            closestId = hit.id;
+        if (onSelectStopRef.current && activeMap.getLayer(stopLayerIds[0]!)) {
+          const options = { layers: stopLayerIds };
+          const touchArea: [[number, number], [number, number]] = [
+            [point.x - stopTouchRadius, point.y - stopTouchRadius],
+            [point.x + stopTouchRadius, point.y + stopTouchRadius],
+          ];
+          let closestDistance = Infinity;
+          for (const hit of activeMap.queryRenderedFeatures(touchArea, options)) {
+            if (typeof hit.id !== 'number' || hit.id <= 0 || hit.geometry.type !== 'Point') continue;
+            const center = activeMap.project(hit.geometry.coordinates as [number, number]);
+            const distance = Math.hypot(center.x - point.x, center.y - point.y);
+            if (distance < closestDistance) {
+              closestDistance = distance;
+              closestId = hit.id;
+            }
           }
         }
-        if (closestId !== undefined) onSelectStopRef.current(closestId);
+        if (closestId !== undefined) onSelectStopRef.current?.(closestId);
+        else onClearSelectionRef.current?.();
       });
       instance.on('load', success);
       instance.on('idle', success);
@@ -149,6 +166,7 @@ export function MapCanvas({
     } catch {
       clearTimeout(timeout);
       setLoading(false);
+      setShowOverlay(false);
       setError(failure);
     }
     return () => {
@@ -167,12 +185,19 @@ export function MapCanvas({
   }, [attempt, theme.scheme, failure, label, overlayLayers]);
 
   useEffect(() => {
+    if (!loaded) return;
+    if (reduced) { setShowOverlay(false); return; }
+    const timer = setTimeout(() => setShowOverlay(false), 260);
+    return () => clearTimeout(timer);
+  }, [loaded, reduced]);
+
+  useEffect(() => {
     if (map.current) syncOverlays.current(map.current);
   }, [overlays, focus]);
 
   useEffect(() => {
     const instance = map.current;
-    if (!instance) return;
+    if (!instance || !loaded) return;
     const ids = new Set<number>();
     for (const vehicle of vehicles) {
       if (!isVehicleMapId(vehicle.servicio_id) || !isMappablePosition(vehicle.posicion)) continue;
@@ -214,7 +239,7 @@ export function MapCanvas({
         markers.current.delete(id);
       }
     });
-  }, [vehicles, selectedVehicleId, revealVehicles, attempt, theme.scheme, failure, label, overlayLayers, t]);
+  }, [vehicles, selectedVehicleId, revealVehicles, loaded, attempt, theme.scheme, failure, label, overlayLayers, t]);
 
   useEffect(() => {
     const instance = map.current;
@@ -241,9 +266,9 @@ export function MapCanvas({
     map.current?.setPadding({ top: 0, right: 0, left: 0, bottom: bottomInset });
   }, [bottomInset, attempt, theme.scheme, failure, label, overlayLayers]);
 
-  const water = mapPalette(theme.scheme).water;
+  const bg = theme.background;
   return (
-    <View style={{ flex: 1, minHeight: 0, minWidth: 0, position: 'relative', backgroundColor: water }}>
+    <View style={{ flex: 1, minHeight: 0, minWidth: 0, position: 'relative', backgroundColor: bg }}>
       <style>{`${vehicleMarkerCss}${vehicleMarkerTheme(theme)}
         .maplibregl-ctrl-attrib.maplibregl-compact {
           background-color: ${theme.paper};
@@ -279,6 +304,23 @@ export function MapCanvas({
         }
         .maplibregl-ctrl-attrib-button:focus-visible,
         .maplibregl-ctrl-attrib a:focus-visible { outline: 3px solid ${theme.action}; outline-offset: 2px; }`}</style>
+      {showOverlay && !error && (
+        <View
+          testID="map-loading-overlay"
+          accessibilityRole="progressbar"
+          accessibilityLabel={loadingLabel}
+          accessibilityState={{ busy: loading }}
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { backgroundColor: bg, overflow: 'hidden' }]}
+        >
+          <View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: '28%', backgroundColor: theme.sea, opacity: 0.45 }} />
+          <View style={{ position: 'absolute', top: '16%', left: '34%', width: '48%', height: 14, borderRadius: 7, backgroundColor: theme.edge }} />
+          <View style={{ position: 'absolute', top: '26%', left: '36%', width: '28%', height: 56, borderRadius: 10, backgroundColor: theme.surface }} />
+          <View style={{ position: 'absolute', top: '26%', left: '68%', width: '22%', height: 56, borderRadius: 10, backgroundColor: theme.surface }} />
+          <View style={{ position: 'absolute', top: '42%', left: '32%', width: '56%', height: 10, borderRadius: 5, backgroundColor: theme.edge }} />
+          <View style={{ position: 'absolute', top: '50%', left: '36%', width: '44%', height: 48, borderRadius: 10, backgroundColor: theme.surface }} />
+        </View>
+      )}
       <div
         ref={container}
         className="voybus-map"
@@ -286,12 +328,17 @@ export function MapCanvas({
         aria-label={label}
         data-map-loaded={!loading && !error}
         data-map-route-id={overlays.routes.features[0]?.id}
-        style={{ position: 'relative', flex: 1, minHeight: 0, overflow: 'hidden', width: '100%', height: '100%', backgroundColor: water }}
+        style={{
+          position: 'relative', flex: 1, minHeight: 0, overflow: 'hidden', width: '100%', height: '100%',
+          backgroundColor: bg,
+          opacity: loaded ? 1 : 0,
+          transition: reduced ? 'none' : 'opacity 250ms cubic-bezier(0.2, 0, 0, 1)',
+          pointerEvents: loaded ? 'auto' : 'none',
+        }}
       />
-      {(loading || !!error) && (
+      {!!error && (
         <View style={{ position: 'absolute', top: 12, left: 12, right: 12, zIndex: 2 }}>
-          {loading && !error && <Loading />}
-          {!!error && <Notice message={error} retry={() => setAttempt((value) => value + 1)} />}
+          <Notice message={error} retry={() => setAttempt((value) => value + 1)} />
         </View>
       )}
     </View>
