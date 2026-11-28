@@ -32,7 +32,8 @@
         {
           "locationWhenInUsePermission": "VoyBus usa tu ubicación solo para centrar el mapa donde estás."
         }
-      ]
+      ],
+      "expo-web-browser"
     ]
   }
 }
