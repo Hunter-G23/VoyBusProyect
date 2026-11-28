@@ -2,6 +2,8 @@ export const common = {
   es: {
     "tabs.lines": "Líneas", "tabs.map": "Mapa", "tabs.favorites": "Favoritos", "tabs.trip": "Mi viaje",
     city: "Antofagasta",
+    confirm: "Confirmar", continue: "Continuar", undo: "Deshacer", undoError: "No pudimos deshacer el cambio.",
+    confirmPassword: "Contraseña actual", typeToConfirm: "Escribe {phrase} para confirmar", changeSummary: "{before} → {after}",
     sections: "Secciones", login: "Ingresar", logout: "Salir", profile: "Perfil", adminLines: "Estado de líneas",
     back: "Volver", retry: "Volver a intentar", save: "Guardar", cancel: "Cancelar", remove: "Quitar", close: "Cerrar", settings: "Ajustes",
     loading: "Cargando información…", stillLoading: "Sigue cargando…", stale: "Información sin actualizar.",
@@ -37,6 +39,8 @@ export const common = {
     on: "Activado", off: "Desactivado",
   },
   en: {
+    confirm: "Confirm", continue: "Continue", undo: "Undo", undoError: "We couldn't undo the change.",
+    confirmPassword: "Current password", typeToConfirm: "Enter {phrase} to confirm", changeSummary: "{before} → {after}",
     "tabs.lines": "Lines", "tabs.map": "Map", "tabs.favorites": "Favorites", "tabs.trip": "My trip",
     city: "Antofagasta",
     sections: "Sections", login: "Sign in", logout: "Sign out", profile: "Profile", adminLines: "Line status",

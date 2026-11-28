@@ -33,7 +33,7 @@ test('390px controls have 48px targets across passenger forms and screens', asyn
   if (await code.isVisible()) { await code.fill('BUS001'); await page.getByRole('button', { name: 'Vincular vehículo', exact: true }).click(); }
   await expect(page.getByRole('radiogroup')).toBeVisible(); await targets(page);
   await page.getByRole('button', { name: /^Perfil:/ }).click(); await targets(page);
-  for (const section of ['Editar perfil', 'Preferencias', 'Seguridad']) { await page.getByRole('button', { name: section, exact: true }).click(); await targets(page); await page.getByRole('button', { name: 'Volver', exact: true }).click(); }
+  for (const section of ['Editar perfil', 'Preferencias', 'Cuenta y acceso', 'Mapa y accesibilidad']) { await page.getByRole('button', { name: section, exact: true }).click(); await expect(page.getByRole('heading', { name: section, exact: true })).toHaveCount(1); await targets(page); await page.getByRole('button', { name: 'Volver', exact: true }).click(); }
 });
 
 test('195px layout has no horizontal overflow in Lines, My trip and Profile', async ({ page }, info) => {
@@ -71,6 +71,7 @@ test('driver and administrator controls meet 48px targets', async ({ page }) => 
   await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/'); await login(page, 'conductor@example.test');
   await expect(page.getByRole('heading', { name: 'Solicitudes de parada', exact: true })).toBeVisible(); await targets(page);
   await page.getByRole('button', { name: /^Perfil:/ }).click(); await page.getByRole('button', { name: 'Salir', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirmar', exact: true }).click();
   await login(page, 'admin@example.test'); await page.getByRole('button', { name: 'Estado de líneas', exact: true }).click();
   await expect(page.getByTestId('admin-line-102')).toBeVisible(); await targets(page);
 });

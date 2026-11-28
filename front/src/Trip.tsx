@@ -13,6 +13,7 @@ import './i18n/trip';
 import { notify, useNotificationPreferences } from './notify';
 import { useUserLocation } from './useUserLocation';
 import type { UserLocation } from './mapTypes';
+import { useConfirm, usePulse } from './confirm';
 
 type NearbyVehicle = { servicio_id: number; vehiculo: string; linea: string; distancia_m: number };
 
@@ -31,10 +32,12 @@ export function Trip({ user, onLogin }: { user: User | null; onLogin: () => void
 }
 function PassengerTrip({ user }: { user: User }) {
   const styles = useStyles(); const theme = useTheme(); const { t, language } = useLanguage();
+  const confirm = useConfirm();
   const notifications = useNotificationPreferences();
   const current = useResource<CurrentTrip>('/viaje/actual');
   const [code, setCode] = useState(''); const [action, setAction] = useState(''); const [error, setError] = useState('');
-  const [confirm, setConfirm] = useState<'cancel' | 'leave' | null>(null);
+  const [success, setSuccess] = useState('');
+  const successPulse = usePulse(success);
   const [proximity, setProximity] = useState(false);
   const [nearby, setNearby] = useState<{ location: UserLocation; vehicles: NearbyVehicle[] } | null>(null);
   const [nearbyVehicle, setNearbyVehicle] = useState<NearbyVehicle | null>(null);
@@ -55,9 +58,7 @@ function PassengerTrip({ user }: { user: User }) {
     (!savedReceipt || fetchedReceipt.actualizada_en >= savedReceipt.actualizada_en)
     ? fetchedReceipt : savedReceipt ?? initialReceipt;
   const hasActive = !!request && ['pendiente', 'reconocida'].includes(request.estado);
-  useEffect(() => {
-    if ((confirm === 'cancel' && request?.estado !== 'pendiente') || (confirm === 'leave' && hasActive)) setConfirm(null);
-  }, [confirm, request?.estado, hasActive]);
+  const receiptPulse = usePulse(request?.estado === 'cancelada' ? request.id : null);
   const previous = useRef<{ id: number; state: string } | null>(null);
   useEffect(() => {
     if (!request) return;
@@ -88,7 +89,7 @@ function PassengerTrip({ user }: { user: User }) {
   }, [storageKey]);
   async function perform(name: string, work: () => Promise<void>) {
     if (lock.current) return;
-    lock.current = true; setAction(name); setError('');
+    lock.current = true; setAction(name); setError(''); setSuccess('');
     try { await work(); }
     catch (reason) { setError((reason as Error).message); }
     finally { setAction(''); lock.current = false; }
@@ -114,8 +115,13 @@ function PassengerTrip({ user }: { user: User }) {
       }
     }), false);
   }
-  function linkNearby() {
+  async function linkNearby() {
     if (!nearbyVehicle || !nearby) return;
+    if (!await confirm({
+      title: t('trip.boardNearby'), message: t('trip.confirmNearbyHelp'), confirmLabel: t('common.confirm'),
+      details: [{ label: t('trip.link'), before: t('trip.noLinkedVehicle'),
+        after: t('trip.vehicle', { code: nearbyVehicle.vehiculo, line: nearbyVehicle.linea }) }],
+    })) return;
     return perform('nearbyLink', async () => {
       try {
         await post('/viaje/vincular-cercania', { servicio_id: nearbyVehicle.servicio_id, ...nearby.location });
@@ -127,38 +133,51 @@ function PassengerTrip({ user }: { user: User }) {
       }
       setProximity(false); setNearby(null); setNearbyVehicle(null);
       await current.reload(true);
+      setSuccess(t('trip.linkedSuccess'));
     });
   }
-  function cancelRequest() {
+  async function cancelRequest() {
     if (request?.estado !== 'pendiente') return;
+    if (!await confirm({
+      title: t('trip.cancel'), message: t('trip.cancelConfirmHelp'), confirmLabel: t('trip.cancelConfirm'),
+      cancelLabel: t('trip.keepRequest'), tone: 'danger',
+      details: [{ label: t('trip.destination', { name: request.paradero, code: request.paradero_codigo }),
+        before: t('trip.state.pendiente'), after: t('trip.state.cancelada') }],
+    })) return;
     return perform('cancel', async () => {
       try {
         const result = await post<{ solicitud: Request }>(`/viaje/solicitudes/${request.id}/cancelar`, {});
         setSavedReceipt(result.solicitud); setReceiptId(result.solicitud.id);
-        setConfirm(null); setSelected(null);
+        setSelected(null);
       } catch (reason) {
         if (reason instanceof ApiError && reason.status === 409) {
-          setConfirm(null); await receipt.reload(true); setError(t('trip.cancelConflict')); return;
+          await receipt.reload(true); setError(t('trip.cancelConflict')); return;
         }
         throw reason;
       }
       await receipt.reload(true);
     });
   }
-  function leave() {
+  async function leave() {
     if (!link) return;
     if (hasActive) { setError(t(request?.estado === 'pendiente' ? 'trip.leaveBlocked' : 'trip.leaveAcknowledged')); return; }
+    if (!await confirm({
+      title: t('trip.leave'), message: t('trip.leaveConfirmHelp'), confirmLabel: t('trip.leaveConfirm'), cancelLabel: t('trip.keepTrip'),
+      details: [{ label: t('trip.link'), before: t('trip.vehicle', { code: link.codigo_vinculacion, line: link.linea }),
+        after: t('trip.noLinkedVehicle') }],
+    })) return;
     return perform('leave', async () => {
       try { await post('/viaje/desvincular', {}, link.id); }
       catch (reason) {
         if (reason instanceof ApiError && reason.code === 'SOLICITUD_ACTIVA') {
-          setConfirm(null); await current.reload(true); await receipt.reload(true);
+          await current.reload(true); await receipt.reload(true);
           setError(t('trip.leaveConflict')); return;
         }
         throw reason;
       }
-      setConfirm(null); setSavedReceipt(null); setReceiptId(null); setSelected(null); setCode('');
+      setSavedReceipt(null); setReceiptId(null); setSelected(null); setCode('');
       current.replace({ vinculo: null, solicitud: null });
+      setSuccess(t('trip.leftSuccess'));
     });
   }
   async function send() {
@@ -199,7 +218,7 @@ function PassengerTrip({ user }: { user: User }) {
         {nearby?.vehicles.map(vehicle => <Button key={vehicle.servicio_id} secondary disabled={busy}
           title={t('trip.nearbyVehicle', { code: vehicle.vehiculo, line: vehicle.linea, distance: Math.round(vehicle.distancia_m) })}
           expanded={vehicle.servicio_id === nearbyVehicle?.servicio_id} onPress={() => setNearbyVehicle(vehicle)} />)}
-        {nearbyVehicle && <Button title={t('trip.confirmVehicle', { code: nearbyVehicle.vehiculo })} onPress={() => void linkNearby()} busy={action === 'nearbyLink'} disabled={busy} />}
+        {nearbyVehicle && <Button title={t('trip.boardNearby')} onPress={() => void linkNearby()} busy={action === 'nearbyLink'} disabled={busy} />}
       </View>}
       {link && <>
         <View style={[styles.panel, { borderWidth: 2, borderColor: theme.border }]}>
@@ -208,17 +227,13 @@ function PassengerTrip({ user }: { user: User }) {
         </View>
         {request && <Animated.View style={[styles.panel, receiptEntrance]} accessibilityLiveRegion="polite">
           <Icon name={hasActive ? 'checkmark-circle-outline' : 'receipt-outline'} color={theme.action} />
-          <Text accessibilityRole="header" style={styles.section}>{t(`trip.state.${request.estado}`)}</Text>
+          <Animated.Text accessibilityRole="header" aria-live="polite" style={[styles.section, receiptPulse]}>{t(`trip.state.${request.estado}`)}</Animated.Text>
           <Text style={styles.body}>{t('trip.destination', { name: request.paradero, code: request.paradero_codigo })}</Text>
           <Text style={styles.small}>{t('trip.receipt', { id: request.id, time })}</Text>
           <Text style={styles.body}>{t(request.estado === 'pendiente' ? 'trip.pendingHelp' : 'trip.stateHelp')}</Text>
           {!!receipt.error && <Notice message={receipt.error} stale retry={busy ? undefined : receipt.reload} />}
           <Button title={t('trip.refresh')} onPress={() => void receipt.reload()} busy={receipt.loading} disabled={busy} secondary />
-          {request.estado === 'pendiente' && (confirm === 'cancel' ? <>
-            <Notice kind="info" message={t('trip.cancelConfirmHelp')} />
-            <Button title={t('trip.cancelConfirm')} onPress={() => void cancelRequest()} busy={action === 'cancel'} disabled={busy} />
-            <Button title={t('trip.keepRequest')} onPress={() => setConfirm(null)} disabled={busy} secondary />
-          </> : <Button title={t('trip.cancel')} onPress={() => { setError(''); setConfirm('cancel'); }} disabled={busy} secondary />)}
+          {request.estado === 'pendiente' && <Button title={t('trip.cancel')} onPress={() => void cancelRequest()} busy={action === 'cancel'} disabled={busy} secondary />}
           <Text style={styles.small}>{t('trip.polling')}</Text>
         </Animated.View>}
         {link.servicio_estado !== 'activo' ? <Empty title={t('trip.ended')} text={t('trip.endedHelp')} /> : !hasActive && <>
@@ -237,17 +252,13 @@ function PassengerTrip({ user }: { user: User }) {
             })}
           </View>
           {attempt && <Text style={styles.body}>{t('trip.uncertain')}</Text>}
-          <Button title={attempt ? t('trip.retry') : selectedStop ? t('trip.send', { name: selectedStop.nombre }) : t('trip.select')} onPress={() => void send()} busy={action === 'send'} disabled={busy || !!confirm || !selected || !ready || !!stops.error} />
+          <Button title={attempt ? t('trip.retry') : selectedStop ? t('trip.send', { name: selectedStop.nombre }) : t('trip.select')} onPress={() => void send()} busy={action === 'send'} disabled={busy || !selected || !ready || !!stops.error} />
         </>}
-        {confirm === 'leave' ? <>
-          <Notice kind="info" message={t('trip.leaveConfirmHelp')} />
-          <Button title={t('trip.leaveConfirm')} onPress={() => void leave()} busy={action === 'leave'} disabled={busy} />
-          <Button title={t('trip.keepTrip')} onPress={() => setConfirm(null)} disabled={busy} secondary />
-        </> : <Button title={t('trip.leave')} disabled={busy || !!attempt || confirm === 'cancel'} secondary
-          onPress={() => { if (hasActive) void leave(); else { setError(''); setConfirm('leave'); } }} />}
+        <Button title={t('trip.leave')} busy={action === 'leave'} disabled={busy || !!attempt} secondary onPress={() => void leave()} />
       </>}
     </View></StepTransition>
     {!!error && <Notice message={error} />}
+    {!!success && <Animated.View style={successPulse}><Notice kind="success" message={success} /></Animated.View>}
     {attempt && <Button title={t('trip.check')} onPress={() => void current.reload()} secondary busy={current.loading} disabled={busy} />}
   </View>;
 }

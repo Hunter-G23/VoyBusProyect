@@ -8,6 +8,7 @@ test('each profile option opens a separate screen and Back returns to the menu',
   for (const title of options) {
     await page.getByRole('button', { name: title, exact: true }).click();
     const heading = page.getByRole('heading', { name: title, exact: true });
+    await expect(heading).toHaveCount(1);
     await expect(heading).toBeVisible();
     await expect(heading).toBeFocused();
     await expect(page.getByRole('button', { name: 'Salir', exact: true })).toHaveCount(0);
@@ -24,12 +25,19 @@ test('profile edits name and persists language/theme; wrong password keeps sessi
   await page.goto('/'); await login(page);
   await page.getByRole('button', { name: /^Perfil:/ }).click();
   await page.getByRole('button', { name: 'Editar perfil', exact: true }).click();
-  await page.getByLabel('Nombre', { exact: true }).fill('Pasajero Perfil');
+  const name = page.getByLabel('Nombre', { exact: true });
+  const previousName = await name.inputValue();
+  const newName = `Pasajero Perfil ${Date.now()}`;
+  await name.fill(newName);
   await page.getByRole('button', { name: 'Guardar nombre', exact: true }).click();
-  await expect(page.getByText('Cambios guardados.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Nombre guardado.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Volver', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Pasajero Perfil', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: newName, exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Deshacer', exact: true }).click();
+  await expect(page.getByRole('heading', { name: previousName, exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Cuenta y acceso', exact: true }).click();
+  await page.getByRole('button', { name: 'Cambiar contraseña', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Continuar', exact: true }).click();
   await page.getByLabel('Contraseña actual', { exact: true }).fill('incorrecta');
   await page.getByLabel('Nueva contraseña', { exact: true }).fill('VoyBusNueva2026!');
   await page.getByLabel('Confirmar nueva contraseña', { exact: true }).fill('VoyBusNueva2026!');
@@ -58,6 +66,8 @@ test('password change renews this session and closes another session', async ({ 
   await page.goto('/'); await login(page, email, oldPassword);
   await page.getByRole('button', { name: /^Perfil:/ }).click();
   await page.getByRole('button', { name: 'Cuenta y acceso', exact: true }).click();
+  await page.getByRole('button', { name: 'Cambiar contraseña', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Continuar', exact: true }).click();
   await page.getByLabel('Contraseña actual', { exact: true }).fill(oldPassword);
   await page.getByLabel('Nueva contraseña', { exact: true }).fill(newPassword);
   await page.getByLabel('Confirmar nueva contraseña', { exact: true }).fill(newPassword);
@@ -79,7 +89,9 @@ test('profile accepts a square photo and removes it', async ({ page }) => {
   expect((await upload).status()).toBe(200);
   await expect(page.getByText('Cambios guardados.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Quitar foto', exact: true }).click();
-  await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
+  const confirmation = page.getByRole('dialog');
+  await expect(confirmation.getByRole('button', { name: 'Cancelar', exact: true })).toBeFocused();
+  await confirmation.getByRole('button', { name: 'Confirmar', exact: true }).click();
   await expect.poll(async () => (await page.request.get('http://localhost:3001/api/auth/me/foto')).status()).toBe(404);
 });
 
@@ -100,7 +112,9 @@ test('visitors can open accessibility settings and send a report from Help', asy
   await page.goto('/');
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
   await page.getByRole('button', { name: 'Mapa y accesibilidad', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Mapa y accesibilidad', exact: true })).toBeFocused();
+  const heading = page.getByRole('heading', { name: 'Mapa y accesibilidad', exact: true });
+  await expect(heading).toHaveCount(1);
+  await expect(heading).toBeFocused();
   await page.getByRole('button', { name: 'Volver', exact: true }).click();
   await page.getByRole('button', { name: 'Ayuda y acerca de', exact: true }).click();
   const question = page.getByRole('button', { name: '¿Las micros del mapa están en tiempo real?' });

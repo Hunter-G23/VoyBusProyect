@@ -11,6 +11,12 @@ test('device favorites remind once and sync to the passenger account', async ({ 
   await expect(page.getByRole('button', { name: 'Entendido' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Favoritos', exact: true }).click();
   await expect(page.getByText('102', { exact: true }).first()).toBeVisible();
+  const remove = page.getByRole('button', { name: /^Quitar favorito 102,/ });
+  await expect(remove).toHaveCount(2);
+  await remove.first().click();
+  await expect(remove).toHaveCount(1);
+  await page.getByRole('button', { name: 'Deshacer', exact: true }).click();
+  await expect(remove).toHaveCount(2);
   await login(page);
   await page.getByRole('tab', { name: 'Favoritos', exact: true }).click();
   await page.getByRole('button', { name: 'Guardar en tu cuenta', exact: true }).click();

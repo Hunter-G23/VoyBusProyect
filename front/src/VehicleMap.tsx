@@ -15,6 +15,7 @@ import { useLanguage } from './i18n';
 import { focusRing, motion, ScalePressable, useFadeSlideEntrance, useListEntrance, useNativeDriver, useReducedMotion, type PressState } from './motion';
 import { isMappablePosition } from './mapMarker';
 import { useUserLocation } from './useUserLocation';
+import { useConfirm, usePulse } from './confirm';
 import './i18n/map';
 
 type Selection =
@@ -469,7 +470,7 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
           {show129 && <Notice kind="info" message={t('map.detour129')} />}
 
           {user?.rol === 'pasajero' && !selected && arrivalStop && (
-            <StopNotice key={user.id} userId={user.id} stopId={arrivalStop.id} lineId={lineId} stops={stops} notice={notice} onNoticeChange={saveNotice} />
+            <StopNotice key={user.id} userId={user.id} stop={arrivalStop} lineId={lineId} lineCode={lineFilter} stops={stops} notice={notice} onNoticeChange={saveNotice} />
           )}
           {selected ? (
             <Animated.View style={[{ gap: 12 }, cardEntrance]}>
@@ -665,18 +666,21 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
   );
 }
 
-function StopNotice({ userId, stopId, lineId, stops, notice, onNoticeChange }: {
-  userId: number; stopId: number; lineId?: number; stops?: MapStop[];
+function StopNotice({ userId, stop, lineId, lineCode, stops, notice, onNoticeChange }: {
+  userId: number; stop: MapStop; lineId?: number; lineCode: string | null; stops?: MapStop[];
   notice: WaitNotice | null; onNoticeChange: (notice: WaitNotice | null) => void;
 }) {
   const styles = useStyles();
   const { t } = useLanguage();
+  const confirm = useConfirm();
+  const stopId = stop.id;
   const location = useUserLocation();
   const post = useIdempotentPost();
   const [now, setNow] = useState(Date.now);
   const [action, setAction] = useState<'send' | 'cancel' | null>(null);
-  const [confirmCancel, setConfirmCancel] = useState(false);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const pulse = usePulse(success);
   const lock = useRef(false);
   const retry = useRef<{ stopId: number; lineId?: number; location: UserLocation } | null>(null);
   const minutes = notice ? Math.ceil((Date.parse(notice.vence_en) - now) / 60000) : 0;
@@ -693,16 +697,22 @@ function StopNotice({ userId, stopId, lineId, stops, notice, onNoticeChange }: {
   }, [action, location.status, t]);
 
   function save(value: WaitNotice | null) {
-    onNoticeChange(value); setNow(Date.now()); setConfirmCancel(false);
+    onNoticeChange(value); setNow(Date.now());
   }
-  function send() {
+  async function send() {
     if (lock.current) return;
-    lock.current = true; setAction('send'); setError('');
+    if (!await confirm({
+      title: t('map.noticeSend'), message: t('map.noticeSendHelp'), confirmLabel: t('common.confirm'),
+      details: [{ label: t('map.noticeStop'), after: stop.nombre },
+        { label: t('map.noticeLine'), after: lineCode ?? t('map.noticeAllLines') },
+        { label: t('map.noticeLabel'), before: t('map.noticeOff'), after: t('map.noticeOn') }],
+    })) return;
+    lock.current = true; setAction('send'); setError(''); setSuccess('');
     async function submit(position: UserLocation) {
       retry.current = { stopId, lineId, location: position };
       try {
         const { aviso } = await post<{ aviso: WaitNotice }>('/viaje/avisos', { paradero_id: stopId, linea_id: lineId, ...position }, userId);
-        save(aviso); retry.current = null;
+        save(aviso); retry.current = null; setSuccess(t('map.noticeSent'));
       } catch (reason) {
         if (reason instanceof ApiError && reason.status >= 400 && reason.status < 500) retry.current = null;
         if (reason instanceof ApiError && reason.code === 'AVISO_ACTIVO') {
@@ -725,10 +735,15 @@ function StopNotice({ userId, stopId, lineId, stops, notice, onNoticeChange }: {
   }
   async function cancel() {
     if (lock.current) return;
-    lock.current = true; setAction('cancel'); setError('');
+    if (!await confirm({
+      title: t('map.noticeCancel'), message: t('map.noticeCancelHelp'), confirmLabel: t('map.noticeConfirmCancel'),
+      cancelLabel: t('map.noticeKeep'), tone: 'danger',
+      details: [{ label: t('map.noticeLabel'), before: t('map.noticeOn'), after: t('map.noticeOff') }],
+    })) return;
+    lock.current = true; setAction('cancel'); setError(''); setSuccess('');
     try {
       await apiJson('/viaje/avisos/actual', 'DELETE');
-      save(null);
+      save(null); setSuccess(t('map.noticeCancelled'));
     } catch (reason) { setError((reason as Error).message); }
     finally { setAction(null); lock.current = false; }
   }
@@ -739,13 +754,10 @@ function StopNotice({ userId, stopId, lineId, stops, notice, onNoticeChange }: {
     {minutes > 0 ? <>
       <Text accessibilityLiveRegion="polite" style={styles.label}>{t('map.noticeActive', { count: minutes })}</Text>
       {noticeStop && <Text style={styles.small}>{noticeStop.nombre} · {noticeStop.codigo}</Text>}
-      {confirmCancel ? <>
-        <Notice kind="info" message={t('map.noticeCancelHelp')} />
-        <Button title={t('map.noticeConfirmCancel')} onPress={() => void cancel()} busy={action === 'cancel'} disabled={busy} />
-        <Button title={t('map.noticeKeep')} onPress={() => setConfirmCancel(false)} secondary disabled={busy} />
-      </> : <Button title={t('map.noticeCancel')} onPress={() => setConfirmCancel(true)} secondary disabled={busy} />}
-    </> : <Button title={t('map.noticeSend')} onPress={send} busy={action === 'send'} disabled={busy} />}
+      <Button title={t('map.noticeCancel')} onPress={() => void cancel()} busy={action === 'cancel'} secondary disabled={busy} />
+    </> : <Button title={t('map.noticeSend')} onPress={() => void send()} busy={action === 'send'} disabled={busy} />}
     {!!error && <Notice message={error} />}
+    {!!success && <Animated.View style={pulse}><Notice kind="success" message={success} /></Animated.View>}
   </View>;
 }
 

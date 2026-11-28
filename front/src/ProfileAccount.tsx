@@ -1,11 +1,12 @@
-import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Platform, Text, View } from 'react-native';
+import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { Animated, Platform, Text, View } from 'react-native';
 import { api, apiJson, ApiError, requestErrorKey } from './api';
 import { isGoogleInExpoGo, prepareGoogleOneTap, signInWithGoogle, type GoogleClients } from './googleSignIn';
 import { useLanguage } from './i18n';
 import { session } from './storage';
 import type { SignedInSession, User } from './types';
 import { Button, Field, Notice, useStyles } from './ui';
+import { useConfirm, usePulse, type ConfirmOptions } from './confirm';
 
 type Contact = 'telefono' | 'correo';
 type Destructive = 'unlinkGoogle' | 'removePhone' | 'closeSessions' | 'deleteAccount';
@@ -30,7 +31,7 @@ function accountError(reason: unknown, action: Action): ErrorInfo {
     if (reason.code === 'CONTRASENA_INCORRECTA') {
       return action === 'password'
         ? { key: 'profile.wrongCurrent', field: 'actual' }
-        : { key: 'profile.wrongDeletePassword', field: 'contrasena' };
+        : { key: 'profile.wrongDeletePassword' };
     }
     const key = accountErrors[reason.code ?? ''];
     if (key) return { key };
@@ -50,13 +51,13 @@ export function ProfileAccount({ user, onUserChange, onDeleted, onBusyChange }: 
 }) {
   const { t } = useLanguage();
   const styles = useStyles();
+  const confirm = useConfirm();
   const [action, setAction] = useState<Action | null>(null);
   const [error, setError] = useState<ErrorInfo | null>(null);
   const [success, setSuccess] = useState('');
+  const pulse = usePulse(success);
   const [feedbackAction, setFeedbackAction] = useState<Action | null>(null);
-  const [confirm, setConfirm] = useState<Destructive | null>(null);
-  const [deleteText, setDeleteText] = useState('');
-  const [deletePassword, setDeletePassword] = useState('');
+  const [editingPassword, setEditingPassword] = useState(false);
   const [contact, setContact] = useState<Contact | null>(null);
   const [input, setInput] = useState('');
   const [challenge, setChallenge] = useState<{ address: string; dev: boolean } | null>(null);
@@ -66,7 +67,6 @@ export function ProfileAccount({ user, onUserChange, onDeleted, onBusyChange }: 
   const [password, setPassword] = useState('');
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
   const lock = useRef(false);
-  const confirmationHeading = useRef<React.ComponentRef<typeof Text>>(null);
   const webGoogle = useRef<ReturnType<typeof prepareGoogleOneTap> | null>(null);
   const busy = action !== null;
   const hasPassword = user.tiene_contrasena;
@@ -77,20 +77,12 @@ export function ProfileAccount({ user, onUserChange, onDeleted, onBusyChange }: 
     return () => clearTimeout(timer);
   }, [resendAt]);
   useEffect(() => () => webGoogle.current?.cancel(), []);
-  useLayoutEffect(() => {
-    if (!confirm || confirm === 'deleteAccount' || !confirmationHeading.current) return;
-    if (Platform.OS === 'web') confirmationHeading.current.focus();
-    else AccessibilityInfo.sendAccessibilityEvent(confirmationHeading.current, 'focus');
-  }, [confirm]);
 
   function resetFeedback() { setError(null); setSuccess(''); }
   function startContact(value: Contact | null) {
-    resetFeedback(); setConfirm(null); setContact(value);
+    resetFeedback(); setContact(value);
     webGoogle.current?.cancel(); webGoogle.current = null;
     setInput(value ? user[value] ?? '' : ''); setChallenge(null); setCode(''); setResendAt(0);
-  }
-  function ask(value: Destructive | null) {
-    startContact(null); setConfirm(value); setDeleteText(''); setDeletePassword('');
   }
   async function perform(kind: Action, run: () => Promise<void>) {
     if (lock.current) return;
@@ -112,7 +104,7 @@ export function ProfileAccount({ user, onUserChange, onDeleted, onBusyChange }: 
     if (!user.google) void perform('google', () => linkGoogle(credential));
   });
   function openGoogle() {
-    ask(null);
+    startContact(null);
     if (isGoogleInExpoGo) { setFeedbackAction('google'); setError({ key: 'auth.googleExpoGo' }); return; }
     void perform('google', async () => {
       const { google } = await api<{ google: GoogleClients | null }>('/auth/proveedores');
@@ -128,7 +120,7 @@ export function ProfileAccount({ user, onUserChange, onDeleted, onBusyChange }: 
       }
     });
   }
-  function sendCode() {
+  async function sendCode() {
     if (!contact || lock.current || (challenge && Date.now() < resendAt)) return;
     const raw = input.replace(/[\s()-]/g, '');
     const address = challenge?.address ?? (contact === 'correo' ? input.trim().toLowerCase() : raw.startsWith('+') ? raw : '+56' + raw);
@@ -136,7 +128,12 @@ export function ProfileAccount({ user, onUserChange, onDeleted, onBusyChange }: 
       setError({ key: contact === 'telefono' ? 'profile.invalidPhone' : 'profile.invalidEmail', field: contact });
       return;
     }
-    void perform('send', async () => {
+    if (!challenge && !await confirm({
+      title: t('profile.' + (contact === 'telefono' ? user.telefono ? 'changePhone' : 'addPhone' : user.correo ? 'changeEmail' : 'addEmail')),
+      message: t('profile.confirm.contact'), confirmLabel: t('profile.sendCode'),
+      details: [{ label: t(contact === 'telefono' ? 'profile.phone' : 'profile.email'), before: user[contact] || t('profile.notSet'), after: address }],
+    })) return;
+    await perform('send', async () => {
       const path = contact === 'telefono' ? '/auth/telefono/codigo' : '/auth/me/correo/codigo';
       const result = await api<{ modo: string }>(path, { [contact]: address });
       setChallenge({ address, dev: result.modo === 'dev' }); setCode(''); setResendAt(Date.now() + 30000);
@@ -149,66 +146,81 @@ export function ProfileAccount({ user, onUserChange, onDeleted, onBusyChange }: 
       startContact(null); apply(result);
     });
   }
+  const passwordAction = t(hasPassword ? 'profile.changePassword' : 'profile.createPassword');
+  async function startPassword() {
+    if (!await confirm({
+      title: passwordAction, message: t(hasPassword ? 'profile.warning' : 'profile.createPasswordNotice'),
+      confirmLabel: t('common.continue'),
+      details: [{ label: t('common.confirmPassword'), before: t(hasPassword ? 'profile.passwordSet' : 'profile.noPassword'), after: t('profile.newPassword') }],
+    })) return;
+    resetFeedback();
+    setEditingPassword(true);
+  }
+  function closePassword() {
+    setCurrent(''); setPassword(''); setPasswordConfirmation(''); setEditingPassword(false);
+  }
   function changePassword() {
     webGoogle.current?.cancel(); webGoogle.current = null;
-    setConfirm(null);
     void perform('password', async () => {
       const result = await api<SignedInSession>('/auth/contrasena', {
         ...(hasPassword ? { actual: current } : {}), nueva: password, confirmacion: passwordConfirmation,
       });
       await session.set(result.token);
-      setCurrent(''); setPassword(''); setPasswordConfirmation('');
+      closePassword();
       apply(result, hasPassword ? 'profile.changed' : 'profile.passwordCreated');
     });
   }
-  function confirmAction() {
-    if (!confirm) return;
-    void perform(confirm, async () => {
-      if (confirm === 'deleteAccount') {
-        await apiJson('/auth/me', 'DELETE', { confirmacion: deleteText, ...(hasPassword ? { contrasena: deletePassword } : {}) });
+  async function confirmAction(kind: Destructive) {
+    const summaries = {
+      unlinkGoogle: { label: t('profile.googleMethod'), before: t('profile.linked'), after: t('profile.unlinked') },
+      removePhone: { label: t('profile.phone'), before: user.telefono ?? t('profile.notSet'), after: t('profile.notSet') },
+      closeSessions: { label: t('profile.otherSessions'), before: t('profile.sessionOpen'), after: t('profile.sessionClosed') },
+      deleteAccount: { label: t('profile.account'), before: user.correo ?? user.telefono ?? user.nombre, after: t('profile.accountDeleted') },
+    };
+    const options: ConfirmOptions = {
+      title: t('profile.' + kind), message: t('profile.confirm.' + kind), tone: 'danger',
+      confirmLabel: t('common.confirm'), details: [summaries[kind]],
+    };
+    let deletePassword: string | undefined;
+    if (kind === 'deleteAccount') {
+      options.typeToConfirm = 'ELIMINAR';
+      if (hasPassword) {
+        const result = await confirm({ ...options, requirePassword: true });
+        if (!result.ok) return;
+        deletePassword = result.password;
+      } else if (!await confirm(options)) return;
+    } else if (!await confirm(options)) return;
+    startContact(null);
+    closePassword();
+    await perform(kind, async () => {
+      if (kind === 'deleteAccount') {
+        await apiJson('/auth/me', 'DELETE', { confirmacion: options.typeToConfirm, ...(hasPassword ? { contrasena: deletePassword } : {}) });
         await onDeleted();
-      } else if (confirm === 'closeSessions') {
+      } else if (kind === 'closeSessions') {
         const result = await api<SignedInSession>('/auth/me/cerrar-sesiones', {});
         await session.set(result.token); apply(result, 'profile.sessionsClosed');
       } else {
-        const path = confirm === 'unlinkGoogle' ? '/auth/me/google' : '/auth/me/telefono';
+        const path = kind === 'unlinkGoogle' ? '/auth/me/google' : '/auth/me/telefono';
         apply(await apiJson<{ usuario: User }>(path, 'DELETE'));
       }
-      setConfirm(null); setDeleteText(''); setDeletePassword('');
     });
   }
   const fieldError = (field: string) => error?.field === field ? t(error.key) : undefined;
   function feedback(...actions: Action[]) {
     if (!feedbackAction || !actions.includes(feedbackAction)) return null;
     if (error && !error.field) return <Notice message={t(error.key)} />;
-    return success ? <Notice kind="success" message={t(success)} /> : null;
-  }
-  function confirmation(kind: Destructive) {
-    return confirm === kind && <View style={{ gap: 12 }}>
-      <Text ref={confirmationHeading} accessible {...(Platform.OS === 'web' ? { tabIndex: -1 } : {})} style={styles.body}>
-        {t('profile.confirm.' + kind)}
-      </Text>
-      {kind === 'deleteAccount' && <>
-        <Field autoFocus label={t('profile.deleteText')} value={deleteText} onChangeText={setDeleteText} editable={!busy} autoCapitalize="characters" autoCorrect={false} />
-        {hasPassword && <Field label={t('profile.currentPassword')} value={deletePassword} onChangeText={setDeletePassword} editable={!busy} secureTextEntry autoComplete="current-password" error={fieldError('contrasena')} />}
-      </>}
-      <Button title={t('profile.confirmAction')} busy={action === kind} disabled={(busy && action !== kind) ||
-        (kind === 'deleteAccount' && (deleteText !== 'ELIMINAR' || (hasPassword && !deletePassword)))} onPress={confirmAction} />
-      <Button secondary title={t('common.cancel')} disabled={busy} onPress={() => ask(null)} />
-    </View>;
+    return success ? <Animated.View style={pulse}><Notice kind="success" message={t(success)} /></Animated.View> : null;
   }
   const phone = contact === 'telefono';
   return <>
     <Text accessibilityRole="header" style={styles.label}>{t('profile.signInMethods')}</Text>
     <Text style={styles.body}>{t('profile.googleStatus', { status: t(user.google ? 'profile.linked' : 'profile.unlinked') })}</Text>
     <Button secondary title={t(user.google ? 'profile.unlinkGoogle' : 'profile.linkGoogle')} busy={action === 'google'} disabled={busy && action !== 'google'}
-      onPress={() => user.google ? ask('unlinkGoogle') : openGoogle()} />
-    {confirmation('unlinkGoogle')}
+      onPress={() => user.google ? void confirmAction('unlinkGoogle') : openGoogle()} />
     {feedback('google', 'unlinkGoogle')}
     <Text style={styles.body}>{user.telefono ? t('profile.phoneMethod', { phone: user.telefono }) : t('profile.noPhone')}</Text>
     <Button secondary title={t(user.telefono ? 'profile.changePhone' : 'profile.addPhone')} disabled={busy} expanded={phone} onPress={() => startContact('telefono')} />
-    {user.telefono && <Button secondary title={t('profile.removePhone')} disabled={busy} onPress={() => ask('removePhone')} />}
-    {confirmation('removePhone')}
+    {user.telefono && <Button secondary title={t('profile.removePhone')} busy={action === 'removePhone'} disabled={busy} onPress={() => void confirmAction('removePhone')} />}
     {feedback('removePhone')}
     <Text style={styles.body}>{user.correo ? t('profile.emailStatus', { email: user.correo }) : t('profile.noEmail')}</Text>
     <Button secondary title={t(user.correo ? 'profile.changeEmail' : 'profile.addEmail')} disabled={busy} expanded={contact === 'correo'} onPress={() => startContact('correo')} />
@@ -229,21 +241,19 @@ export function ProfileAccount({ user, onUserChange, onDeleted, onBusyChange }: 
     </View>}
     {feedback('send', 'verify')}
     <Text accessibilityRole="header" style={styles.label}>{t(hasPassword ? 'profile.passwordSet' : 'profile.noPassword')}</Text>
-    <Notice kind="info" message={t(hasPassword ? 'profile.warning' : 'profile.createPasswordNotice')} />
-    {user.correo ? <>
-      {hasPassword && <Field label={t('profile.currentPassword')} value={current} onChangeText={setCurrent} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="current-password" error={fieldError('actual')} editable={!busy} />}
-      <Field label={t('profile.newPassword')} value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="new-password" error={fieldError('nueva')} editable={!busy} />
+    {!user.correo ? <Text style={styles.small}>{t('profile.passwordNeedsEmail')}</Text> : editingPassword ? <>
+      {hasPassword && <Field autoFocus label={t('profile.currentPassword')} value={current} onChangeText={setCurrent} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="current-password" error={fieldError('actual')} editable={!busy} />}
+      <Field autoFocus={!hasPassword} label={t('profile.newPassword')} value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="new-password" error={fieldError('nueva')} editable={!busy} />
       <Text style={styles.small}>{t('profile.passwordHelp')}</Text>
       <Field label={t('profile.confirmPassword')} value={passwordConfirmation} onChangeText={setPasswordConfirmation} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="new-password" error={fieldError('confirmacion')} editable={!busy} />
-      <Button title={t(hasPassword ? 'profile.changePassword' : 'profile.createPassword')} busy={action === 'password'}
+      <Button title={passwordAction} busy={action === 'password'}
         disabled={(busy && action !== 'password') || !password || !passwordConfirmation || (hasPassword && !current)} onPress={changePassword} />
-    </> : <Text style={styles.small}>{t('profile.passwordNeedsEmail')}</Text>}
+      <Button secondary title={t('common.cancel')} disabled={busy} onPress={() => { closePassword(); resetFeedback(); }} />
+    </> : <Button title={passwordAction} onPress={() => void startPassword()} disabled={busy} />}
     {feedback('password')}
-    <Button secondary title={t('profile.closeSessions')} disabled={busy} onPress={() => ask('closeSessions')} />
-    {confirmation('closeSessions')}
+    <Button secondary title={t('profile.closeSessions')} busy={action === 'closeSessions'} disabled={busy} onPress={() => void confirmAction('closeSessions')} />
     {feedback('closeSessions')}
-    {user.rol === 'pasajero' && <Button secondary title={t('profile.deleteAccount')} disabled={busy} onPress={() => ask('deleteAccount')} />}
-    {confirmation('deleteAccount')}
+    {user.rol === 'pasajero' && <Button secondary title={t('profile.deleteAccount')} busy={action === 'deleteAccount'} disabled={busy} onPress={() => void confirmAction('deleteAccount')} />}
     {feedback('deleteAccount')}
   </>;
 }

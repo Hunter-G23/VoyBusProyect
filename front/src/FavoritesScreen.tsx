@@ -1,15 +1,18 @@
 ﻿import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Text, View } from 'react-native';
 import type { Favorite, Line, User } from './types';
+import { api } from './api';
+import { useUndoToast } from './confirm';
 import { Button, Empty, FavoriteButton, LinePlate, SkeletonRows, Notice, StatusChip, useStyles } from './ui';
 import { useLanguage } from './i18n';
 import './i18n/favorites';
-import { removeFavorite, syncDeviceFavorites, useFavorites } from './favorites';
+import { addFavorite, removeFavorite, syncDeviceFavorites, useFavorites } from './favorites';
 import { notify, useNotificationPreferences } from './notify';
 import { useFadeSlideEntrance, useListEntrance, ScrollReveal } from './motion';
 export type FavoritesProps = { user: User | null; onLogin: () => void; onLines: () => void; onOpenLine?: (line: Line) => void };
 export function Favorites({ user, onLogin, onLines, onOpenLine }: FavoritesProps) {
   const { t } = useLanguage();
+  const { showUndo } = useUndoToast();
   const styles = useStyles();
   const saved = useFavorites(user);
   const entrance = useListEntrance('favorites', saved.favorites.length, !saved.loading);
@@ -18,6 +21,7 @@ export function Favorites({ user, onLogin, onLines, onOpenLine }: FavoritesProps
   const previous = useRef(new Map<number, string>());
   const [syncing, setSyncing] = useState(false);
   const [removing, setRemoving] = useState<number | null>(null);
+  const [hidden, setHidden] = useState<Favorite | null>(null);
   const [error, setError] = useState('');
   const busy = syncing || removing !== null;
   useEffect(() => {
@@ -30,11 +34,18 @@ export function Favorites({ user, onLogin, onLines, onOpenLine }: FavoritesProps
     });
     previous.current = current;
   }, [saved.favorites, notifications.preferences.estado_linea_favorita]);
-  async function remove(item: Favorite, pulse: () => Promise<void>) {
+  async function remove(item: Favorite) {
     if (busy) return;
-    setRemoving(item.id); setError('');
-    try { await pulse(); await removeFavorite(user, item); }
-    catch (reason) { setError((reason as Error).message); }
+    setRemoving(item.id); setHidden(item); setError('');
+    try {
+      await removeFavorite(user, item);
+      showUndo({ message: t('favorites.removed', { name: item.recorrido?.nombre ?? item.linea.nombre }), onUndo: async () => {
+        if (user && (await api<{ usuario: User }>('/auth/me')).usuario.id !== user.id) throw new Error();
+        await addFavorite(user, { linea_id: item.linea.id, recorrido_id: item.recorrido?.id });
+        setHidden(value => value === item ? null : value);
+      } });
+    }
+    catch (reason) { setHidden(null); setError((reason as Error).message); }
     finally { setRemoving(null); }
   }
   async function sync() {
@@ -57,10 +68,10 @@ export function Favorites({ user, onLogin, onLines, onOpenLine }: FavoritesProps
     {!saved.loading && !saved.error && !saved.favorites.length && <Animated.View style={[{ gap: 12 }, emptyEntrance]}>
       <Empty title={t('favorites.empty')} text={t('favorites.help')} /><Button title={t('favorites.lines')} onPress={onLines} secondary />
     </Animated.View>}
-    {saved.favorites.map((item, index) => <ScrollReveal key={item.id}><Animated.View style={[{ gap: 8 }, entrance(index)]}>
+    {saved.favorites.map((item, index) => item !== hidden && <ScrollReveal key={item.id}><Animated.View style={[{ gap: 8 }, entrance(index)]}>
       <LinePlate line={{ ...item.linea, codigo: item.recorrido?.codigo ?? item.linea.codigo, nombre: item.recorrido?.nombre ?? item.linea.nombre }} subtitle={item.recorrido?.sentido} onPress={() => onOpenLine ? onOpenLine(item.linea) : onLines()} />
       <StatusChip status={item.linea.estado ?? 'activa'} />
-      <FavoriteButton saved title={t('favorites.remove')} accessibilityLabel={t('favorites.removeLabel', { code: item.linea.codigo, name: item.recorrido?.nombre ?? item.linea.nombre })} onPress={pulse => void remove(item, pulse)} busy={removing === item.id} disabled={busy || saved.loading} />
+      <FavoriteButton saved title={t('favorites.remove')} accessibilityLabel={t('favorites.removeLabel', { code: item.linea.codigo, name: item.recorrido?.nombre ?? item.linea.nombre })} onPress={() => void remove(item)} disabled={busy || saved.loading} />
     </Animated.View></ScrollReveal>)}
   </View>;
 }

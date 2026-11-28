@@ -16,6 +16,7 @@ import { motion, useNativeDriver, useReducedMotion } from './motion';
 import { AccessibilitySettings } from './AccessibilitySettings';
 import { ProfileAccount } from './ProfileAccount';
 import { ProfileHelp } from './ProfileHelp';
+import { useConfirm, usePulse, useUndoToast } from './confirm';
 export type ProfileProps = { user: User; onUserChange: (user: User) => void; onLogout: () => Promise<void>; onDeleted: () => Promise<void>; onBack: () => void; onFavorites?: () => void; section: ProfileSection | null; onSectionChange: (section: ProfileSection | null) => void };
 export type ProfileSection = 'edit' | 'history' | 'preferences' | 'privacy' | 'account' | 'accessibility' | 'help';
 type Action = 'name' | 'photo' | 'removePhoto' | 'preferences' | 'logout' | 'export' | 'eraseHistory' | 'openSettings';
@@ -27,6 +28,8 @@ function focusHeading(heading: React.ComponentRef<typeof Text> | null) {
 }
 export function Profile({ user, onUserChange, onLogout, onDeleted, onBack, onFavorites, section, onSectionChange }: ProfileProps) {
   const styles = useStyles(); const { t, language, error: languageError } = useLanguage();
+  const confirm = useConfirm();
+  const { showUndo } = useUndoToast();
   const { storageError } = useTheme();
   const notifications = useNotificationPreferences();
   const reduced = useReducedMotion();
@@ -34,13 +37,12 @@ export function Profile({ user, onUserChange, onLogout, onDeleted, onBack, onFav
   const previousSection = useRef(section);
   const heading = useRef<React.ComponentRef<typeof Text>>(null);
   const [name, setName] = useState(user.nombre);
-  const [confirmPhoto, setConfirmPhoto] = useState(false);
-  const [confirmHistory, setConfirmHistory] = useState(false);
   const lock = useRef(false);
   const accountBusy = useRef(false);
   const [action, setAction] = useState<Action | null>(null); const busy = action !== null;
   const [feedbackSection, setFeedbackSection] = useState(section);
   const [error, setError] = useState(''); const [success, setSuccess] = useState(''); const [fields, setFields] = useState<Record<string, string>>({});
+  const pulse = usePulse(success);
   const [photoVersion, setPhotoVersion] = useState(0); const [headers, setHeaders] = useState<Record<string, string>>(); const [photoReady, setPhotoReady] = useState(false);
   const history = useResource<TripHistoryResponse>(section === 'history' && user.rol === 'pasajero' ? '/viaje/historial' : null);
   const [photoError, setPhotoError] = useState('');
@@ -62,7 +64,6 @@ export function Profile({ user, onUserChange, onLogout, onDeleted, onBack, onFav
     if (lock.current || accountBusy.current) return;
     if (Platform.OS !== 'web') Keyboard.dismiss();
     setError(''); setSuccess(''); setFields({});
-    setConfirmPhoto(false); setConfirmHistory(false);
     onSectionChange(value);
   }, [onSectionChange]);
   const back = useCallback(() => {
@@ -87,8 +88,36 @@ export function Profile({ user, onUserChange, onLogout, onDeleted, onBack, onFav
     finally { lock.current = false; setAction(null); }
   }
   async function saveName() { await perform('name', async () => {
-    const result = await apiJson<{ usuario: User }>('/auth/me', 'PATCH', { nombre: name }); onUserChange(result.usuario); setSuccess(t('profile.saved'));
+    const before = user.nombre;
+    const { usuario } = await apiJson<{ usuario: User }>('/auth/me', 'PATCH', { nombre: name });
+    onUserChange(usuario);
+    if (usuario.nombre === before) { setSuccess(t('profile.saved')); return; }
+    showUndo({ message: t('profile.nameSaved'), onUndo: async () => {
+      const current = (await api<{ usuario: User }>('/auth/me')).usuario;
+      if (current.id !== usuario.id || current.nombre !== usuario.nombre) throw new Error();
+      const restored = await apiJson<{ usuario: User }>('/auth/me', 'PATCH', { nombre: before });
+      onUserChange(restored.usuario);
+      setName(value => value === name ? restored.usuario.nombre : value);
+      setSuccess(t('profile.nameRestored'));
+    } });
   }); }
+  async function removePhoto() {
+    if (!await confirm({
+      title: t('profile.removePhoto'), message: t('profile.confirm.removePhoto'), tone: 'danger', confirmLabel: t('common.confirm'),
+      details: [{ label: t('profile.photoLabel'), before: t('profile.customPhoto'), after: t('profile.defaultPhoto') }],
+    })) return;
+    await perform('removePhoto', async () => {
+      await apiJson('/auth/me/foto', 'DELETE');
+      setPhotoVersion(value => value + 1); onUserChange({ ...user, tiene_foto: false }); setSuccess(t('profile.saved'));
+    });
+  }
+  async function logout() {
+    if (!await confirm({
+      title: t('profile.logout'), message: t('profile.confirm.logout'), confirmLabel: t('common.confirm'),
+      details: [{ label: t('profile.thisSession'), before: t('profile.sessionOpen'), after: t('profile.sessionClosed') }],
+    })) return;
+    await perform('logout', onLogout);
+  }
   async function exportData() {
     await perform('export', async () => {
       const data = await api<unknown>('/auth/me/datos');
@@ -108,9 +137,13 @@ export function Profile({ user, onUserChange, onLogout, onDeleted, onBack, onFav
     });
   }
   async function eraseHistory() {
+    if (!await confirm({
+      title: t('profile.eraseHistory'), message: t('profile.confirm.eraseHistory'), tone: 'danger', confirmLabel: t('common.confirm'),
+      details: [{ label: t('profile.history'), before: t('profile.historyKept'), after: t('profile.historyCleared') }],
+    })) return;
     await perform('eraseHistory', async () => {
       const { borrados } = await apiJson<{ borrados: number }>('/viaje/historial', 'DELETE');
-      setConfirmHistory(false); setSuccess(t('profile.historyErased', { count: borrados }));
+      setSuccess(t('profile.historyErased', { count: borrados }));
     });
   }
   function date(value: string) { const date = new Date(value); return Number.isFinite(date.getTime()) ? date.toLocaleString(language === 'es' ? 'es-CL' : 'en-GB') : t('profile.invalidDate'); }
@@ -141,18 +174,12 @@ export function Profile({ user, onUserChange, onLogout, onDeleted, onBack, onFav
         </View>
       </>}
       {!!screenError && <Notice message={screenError} />}
-      {feedbackSection === section && !!success && <Notice kind="success" message={success} />}
+      {feedbackSection === section && !!success && <Animated.View style={pulse}><Notice kind="success" message={success} /></Animated.View>}
       {section === 'edit' && <>
         <Field label={t('profile.name')} value={name} onChangeText={setName} error={fieldErrors.nombre} editable={!busy} autoComplete="name" />
         <Button title={t('profile.saveName')} onPress={() => void saveName()} busy={action === 'name'} disabled={busy && action !== 'name'} />
         <Button title={t('profile.photo')} secondary busy={action === 'photo'} disabled={busy && action !== 'photo'} onPress={() => void perform('photo', async () => { const updated = await chooseAndUploadPhoto(); if (updated) { onUserChange(updated); setPhotoVersion(value => value + 1); setSuccess(t('profile.saved')); } })} />
-        {user.tiene_foto && <Button title={t('profile.removePhoto')} secondary disabled={busy} expanded={confirmPhoto} onPress={() => setConfirmPhoto(true)} />}
-        {confirmPhoto && <>
-          <Notice kind="info" message={t('profile.confirm.removePhoto')} />
-          <Button title={t('profile.confirmAction')} busy={action === 'removePhoto'} disabled={busy && action !== 'removePhoto'}
-            onPress={() => void perform('removePhoto', async () => { await apiJson('/auth/me/foto', 'DELETE'); setConfirmPhoto(false); setPhotoVersion(value => value + 1); onUserChange({ ...user, tiene_foto: false }); setSuccess(t('profile.saved')); })} />
-          <Button title={t('common.cancel')} secondary disabled={busy} onPress={() => setConfirmPhoto(false)} />
-        </>}
+        {user.tiene_foto && <Button title={t('profile.removePhoto')} secondary busy={action === 'removePhoto'} disabled={busy} onPress={() => void removePhoto()} />}
       </>}
       {section === 'history' && <>
         {!history.data && !history.error && <SkeletonRows count={3} />}
@@ -181,18 +208,13 @@ export function Profile({ user, onUserChange, onLogout, onDeleted, onBack, onFav
       {section === 'privacy' && <>
         <Text style={styles.body}>{t('profile.privacyText')}</Text>
         <Button title={t('profile.downloadData')} busy={action === 'export'} disabled={busy && action !== 'export'} onPress={() => void exportData()} />
-        {user.rol === 'pasajero' && <Button title={t('profile.eraseHistory')} secondary disabled={busy} expanded={confirmHistory} onPress={() => setConfirmHistory(true)} />}
-        {confirmHistory && <>
-          <Notice kind="info" message={t('profile.confirm.eraseHistory')} />
-          <Button title={t('profile.confirmAction')} busy={action === 'eraseHistory'} disabled={busy && action !== 'eraseHistory'} onPress={() => void eraseHistory()} />
-          <Button title={t('common.cancel')} secondary disabled={busy} onPress={() => setConfirmHistory(false)} />
-        </>}
+        {user.rol === 'pasajero' && <Button title={t('profile.eraseHistory')} secondary busy={action === 'eraseHistory'} disabled={busy} onPress={() => void eraseHistory()} />}
         <PermissionStatuses />
         {Platform.OS === 'web' ? <Text style={styles.small}>{t('profile.browserPermissions')}</Text>
           : <Button title={t('profile.openSettings')} secondary busy={action === 'openSettings'} disabled={busy && action !== 'openSettings'}
               onPress={() => void perform('openSettings', () => Linking.openSettings())} />}
       </>}
-      {!section && <Button title={t('profile.logout')} onPress={() => void perform('logout', onLogout)} busy={action === 'logout'} disabled={busy && action !== 'logout'} secondary />}
+      {!section && <Button title={t('profile.logout')} onPress={() => void logout()} busy={action === 'logout'} disabled={busy} secondary />}
     </Animated.View>
   </View>;
 }

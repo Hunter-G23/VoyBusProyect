@@ -1,10 +1,11 @@
 import React, { useRef, useState } from 'react';
 import Constants from 'expo-constants';
-import { Platform, Text, View } from 'react-native';
+import { Animated, Platform, Text, View } from 'react-native';
 import { api, requestErrorKey } from './api';
 import { useLanguage } from './i18n';
 import type { ReportType } from './types';
 import { Button, Field, Notice, Segmented, useStyles } from './ui';
+import { usePulse } from './confirm';
 import './i18n/lines';
 
 const questions = ['live', 'routes', 'location', 'favorites', 'linkTrip', 'stopRequest', 'history'] as const;
@@ -19,6 +20,7 @@ export function ProfileHelp() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
+  const pulse = usePulse(sent);
   const lock = useRef(false);
   const version = Constants.expoConfig?.version;
   const length = message.trim().length;
@@ -52,7 +54,7 @@ export function ProfileHelp() {
     <Text style={styles.small}>{t('profile.reportLength', { count: length })}</Text>
     <Button title={t('profile.sendReport')} busy={busy} disabled={length < 10 || length > 1000} onPress={() => void submit()} />
     {!!error && <Notice message={t(error)} />}
-    {sent && <Notice kind="success" message={t('profile.reportSent')} />}
+    {sent && <Animated.View style={pulse}><Notice kind="success" message={t('profile.reportSent')} /></Animated.View>}
     <Text accessibilityRole="header" style={styles.label}>{t('profile.terms')}</Text>
     <Text style={styles.body}>{t('profile.termsText')}</Text>
     <Text style={styles.small}>{t('profile.version', { version: version ?? t('profile.unavailable') })}</Text>

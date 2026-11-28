@@ -34,10 +34,6 @@ export function AccessibilitySettings() {
 
   return (
     <View style={{ gap: 16, minWidth: 0 }}>
-      <Text accessibilityRole="header" style={styles.section}>
-        {t("common.mapAndAccessibility")}
-      </Text>
-
       {!!displayError && <Notice message={displayError} />}
 
       <View style={{ gap: 8 }}>

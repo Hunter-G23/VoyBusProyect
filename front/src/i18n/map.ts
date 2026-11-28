@@ -2,6 +2,10 @@
 registerDictionary('map', {
   es: {
     noticeSend: "Avisar que estoy aquí",
+    noticeSendHelp: "Los conductores de las líneas indicadas podrán ver que estás esperando en este paradero.",
+    noticeStop: "Paradero", noticeLine: "Líneas del aviso", noticeAllLines: "Todas las líneas del paradero",
+    noticeLabel: "Aviso de espera", noticeOff: "Sin aviso", noticeOn: "Aviso activo",
+    noticeSent: "Aviso enviado.", noticeCancelled: "Aviso cancelado.",
     noticeActive: "Aviso activo · vence en {count} min",
     noticeCancel: "Cancelar aviso",
     noticeConfirmCancel: "Confirmar cancelación del aviso",
@@ -78,6 +82,10 @@ registerDictionary('map', {
   },
   en: {
     noticeSend: "Let drivers know I’m here",
+    noticeSendHelp: "Drivers on the listed lines will be able to see that you are waiting at this stop.",
+    noticeStop: "Bus stop", noticeLine: "Lines to notify", noticeAllLines: "All lines serving this stop",
+    noticeLabel: "Waiting notice", noticeOff: "No notice", noticeOn: "Active notice",
+    noticeSent: "Notice sent.", noticeCancelled: "Notice cancelled.",
     noticeActive: "Active notice · expires in {count} min",
     noticeCancel: "Cancel notice",
     noticeConfirmCancel: "Confirm notice cancellation",
