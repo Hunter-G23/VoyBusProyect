@@ -5,10 +5,9 @@ import {
 import { MapCanvas } from './MapCanvas';
 import type { MapCameraTarget, MapFocusTarget, MapMetadata, MapStop, StopArrivals, UserLocation } from './mapTypes';
 import type { User, VehiclesResponse, WaitNotice } from './types';
-import { apiJson, ApiError, useIdempotentPost } from './api';
+import { api, apiJson, ApiError, useIdempotentPost } from './api';
 import { useFavorites } from './favorites';
 import { usePreferences } from './preferences';
-import { storage } from './storage';
 import { useResource } from './useResource';
 import { Button, Icon, Notice, SkeletonRows, useStyles } from './ui';
 import { useTheme } from './theme';
@@ -41,6 +40,26 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
   const { highlightFavorites, showElectricOnly } = usePreferences();
   const account = useResource<{ usuario: User }>('/auth/me');
   const user = account.data?.usuario ?? null;
+  const passengerId = user?.rol === 'pasajero' ? user.id : undefined;
+  const [notice, setNotice] = useState<WaitNotice | null>(null);
+  const noticeRevision = useRef(0);
+  useEffect(() => {
+    let mounted = true;
+    if (!passengerId) { setNotice(null); return; }
+    const load = () => {
+      const revision = noticeRevision.current;
+      void api<{ aviso: WaitNotice | null }>('/viaje/avisos/actual').then(({ aviso }) => {
+        if (mounted && revision === noticeRevision.current) setNotice(aviso);
+      }).catch(() => {});
+    };
+    load();
+    const timer = notice ? setInterval(load, 30000) : undefined;
+    return () => { mounted = false; if (timer) clearInterval(timer); };
+  }, [passengerId, !!notice]);
+  function saveNotice(value: WaitNotice | null) {
+    noticeRevision.current += 1;
+    setNotice(value);
+  }
   const favorites = useFavorites(user, highlightFavorites && (!!user || !!account.error));
   const favoriteLineIds = useMemo(() => !highlightFavorites ? undefined : new Set(
     user ? favorites.favorites.map(item => item.linea.id) : favorites.device.map(item => item.linea_id),
@@ -450,7 +469,7 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
           {show129 && <Notice kind="info" message={t('map.detour129')} />}
 
           {user?.rol === 'pasajero' && !selected && arrivalStop && (
-            <StopNotice key={user.id} userId={user.id} stopId={arrivalStop.id} lineId={lineId} stops={stops} />
+            <StopNotice key={user.id} userId={user.id} stopId={arrivalStop.id} lineId={lineId} stops={stops} notice={notice} onNoticeChange={saveNotice} />
           )}
           {selected ? (
             <Animated.View style={[{ gap: 12 }, cardEntrance]}>
@@ -646,15 +665,14 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
   );
 }
 
-function StopNotice({ userId, stopId, lineId, stops }: {
+function StopNotice({ userId, stopId, lineId, stops, notice, onNoticeChange }: {
   userId: number; stopId: number; lineId?: number; stops?: MapStop[];
+  notice: WaitNotice | null; onNoticeChange: (notice: WaitNotice | null) => void;
 }) {
   const styles = useStyles();
   const { t } = useLanguage();
   const location = useUserLocation();
   const post = useIdempotentPost();
-  const storageKey = `voybus-wait-notice-${userId}`;
-  const [notice, setNotice] = useState<WaitNotice | null>(null);
   const [now, setNow] = useState(Date.now);
   const [action, setAction] = useState<'send' | 'cancel' | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -663,13 +681,6 @@ function StopNotice({ userId, stopId, lineId, stops }: {
   const retry = useRef<{ stopId: number; lineId?: number; location: UserLocation } | null>(null);
   const minutes = notice ? Math.ceil((Date.parse(notice.vence_en) - now) / 60000) : 0;
 
-  useEffect(() => {
-    let mounted = true;
-    void storage.get(storageKey).then(raw => {
-      if (mounted && raw && !lock.current) setNotice(JSON.parse(raw) as WaitNotice);
-    }).catch(() => {});
-    return () => { mounted = false; };
-  }, [storageKey]);
   useEffect(() => {
     if (minutes <= 0 || !notice) return;
     const nextMinute = Date.parse(notice.vence_en) - (minutes - 1) * 60000;
@@ -682,8 +693,7 @@ function StopNotice({ userId, stopId, lineId, stops }: {
   }, [action, location.status, t]);
 
   function save(value: WaitNotice | null) {
-    setNotice(value); setNow(Date.now()); setConfirmCancel(false);
-    void (value ? storage.set(storageKey, JSON.stringify(value)) : storage.remove(storageKey)).catch(() => {});
+    onNoticeChange(value); setNow(Date.now()); setConfirmCancel(false);
   }
   function send() {
     if (lock.current) return;

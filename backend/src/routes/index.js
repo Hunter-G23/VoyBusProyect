@@ -111,6 +111,7 @@ function routes(controller, repo, config) {
   );
   router.post("/viaje/desvincular", auth, passenger, controller.unlink);
   router.post("/viaje/avisos", auth, passenger, controller.createNotice);
+  router.get("/viaje/avisos/actual", auth, passenger, controller.currentNotice);
   router.delete(
     "/viaje/avisos/actual",
     auth,

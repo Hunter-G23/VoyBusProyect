@@ -344,6 +344,9 @@ function viajeService(db, repo, now = () => new Date()) {
         return writeLink(userId, serviceId, date.toISOString());
       });
     },
+    currentNotice(userId) {
+      return { aviso: activeNotice(userId, now().toISOString()) || null };
+    },
     createNotice(userId, body, key) {
       return postTransaction(db, userId, "avisos", key, body, () => {
         const date = now();
