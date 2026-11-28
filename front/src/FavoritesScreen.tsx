@@ -6,18 +6,20 @@ import { useLanguage } from './i18n';
 import './i18n/favorites';
 import { removeFavorite, syncDeviceFavorites, useFavorites } from './favorites';
 import { notify, useNotificationPreferences } from './notify';
-import { useListEntrance, ScrollReveal } from './motion';
+import { useFadeSlideEntrance, useListEntrance, ScrollReveal } from './motion';
 export type FavoritesProps = { user: User | null; onLogin: () => void; onLines: () => void; onOpenLine?: (line: Line) => void };
 export function Favorites({ user, onLogin, onLines, onOpenLine }: FavoritesProps) {
   const { t } = useLanguage();
   const styles = useStyles();
   const saved = useFavorites(user);
-  const entrance = useListEntrance('favorites', saved.favorites.length);
+  const entrance = useListEntrance('favorites', saved.favorites.length, !saved.loading);
+  const emptyEntrance = useFadeSlideEntrance(!saved.loading && !saved.error && !saved.favorites.length ? 'empty' : null, 8);
   const notifications = useNotificationPreferences();
   const previous = useRef(new Map<number, string>());
-  const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [removing, setRemoving] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const busy = syncing || removing !== null;
   useEffect(() => {
     const current = new Map(saved.favorites.map(item => [item.linea.id, item.linea.estado ?? 'activa']));
     if (notifications.preferences.estado_linea_favorita) current.forEach((state, id) => {
@@ -29,28 +31,32 @@ export function Favorites({ user, onLogin, onLines, onOpenLine }: FavoritesProps
     previous.current = current;
   }, [saved.favorites, notifications.preferences.estado_linea_favorita]);
   async function remove(item: Favorite, pulse: () => Promise<void>) {
-    setBusy(true); setRemoving(item.id); setError('');
+    if (busy) return;
+    setRemoving(item.id); setError('');
     try { await pulse(); await removeFavorite(user, item); }
     catch (reason) { setError((reason as Error).message); }
-    finally { setBusy(false); setRemoving(null); }
+    finally { setRemoving(null); }
   }
   async function sync() {
-    setBusy(true); setError('');
+    if (busy) return;
+    setSyncing(true); setError('');
     try { await syncDeviceFavorites(); }
     catch (reason) { setError(`${t('favorites.partial')} ${(reason as Error).message}`); saved.reload(); }
-    finally { setBusy(false); }
+    finally { setSyncing(false); }
   }
   return <View style={styles.page}>
     <Text accessibilityRole="header" style={styles.title}>{t('favorites.title')}</Text>
     {!user && <><Notice kind="info" message={t('favorites.reminder')} /><Button title={t('favorites.login')} onPress={onLogin} /></>}
     {user?.rol === 'pasajero' && saved.device.length > 0 && <>
       <Notice kind="info" message={t('favorites.offer', { count: saved.device.length })} />
-      <Button title={t('favorites.sync')} onPress={() => void sync()} busy={busy} />
+      <Button title={t('favorites.sync')} onPress={() => void sync()} busy={syncing} disabled={busy || saved.loading} />
     </>}
     {saved.loading && !saved.favorites.length && !saved.error && <SkeletonRows count={3} />}
     {!!saved.error && <Notice message={t(saved.error)} stale={!!saved.favorites.length} retry={saved.reload} />}
     {!!error && <Notice message={error} />}
-    {!saved.loading && !saved.error && !saved.favorites.length && <><Empty title={t('favorites.empty')} text={t('favorites.help')} /><Button title={t('favorites.lines')} onPress={onLines} secondary /></>}
+    {!saved.loading && !saved.error && !saved.favorites.length && <Animated.View style={[{ gap: 12 }, emptyEntrance]}>
+      <Empty title={t('favorites.empty')} text={t('favorites.help')} /><Button title={t('favorites.lines')} onPress={onLines} secondary />
+    </Animated.View>}
     {saved.favorites.map((item, index) => <ScrollReveal key={item.id}><Animated.View style={[{ gap: 8 }, entrance(index)]}>
       <LinePlate line={{ ...item.linea, codigo: item.recorrido?.codigo ?? item.linea.codigo, nombre: item.recorrido?.nombre ?? item.linea.nombre }} subtitle={item.recorrido?.sentido} onPress={() => onOpenLine ? onOpenLine(item.linea) : onLines()} />
       <StatusChip status={item.linea.estado ?? 'activa'} />
