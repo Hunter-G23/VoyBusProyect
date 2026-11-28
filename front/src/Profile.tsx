@@ -1,5 +1,5 @@
-﻿import React, { useEffect, useState } from 'react';
-import { Animated, Platform, Text, View } from 'react-native';
+﻿import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, BackHandler, Keyboard, Platform, Text, View } from 'react-native';
 import type { NotificationType, TripHistoryResponse, User } from './types';
 import { API_URL, api, apiJson, ApiError } from './api';
 import { session } from './storage';
@@ -10,103 +10,145 @@ import './i18n/profile';
 import { chooseAndUploadPhoto } from './PhotoStep';
 import { useNotificationPreferences } from './notify';
 import { useResource } from './useResource';
-import { useFadeSlideEntrance, useListEntrance, ScrollReveal } from './motion';
-export type ProfileProps = { user: User; onUserChange: (user: User) => void; onLogout: () => Promise<void>; onBack: () => void; onFavorites?: () => void };
-type Section = 'edit' | 'history' | 'preferences' | 'privacy' | 'security';
-export function Profile({ user, onUserChange, onLogout, onBack, onFavorites }: ProfileProps) {
-  const theme = useTheme(); const styles = useStyles(); const { t, language, setLanguage } = useLanguage();
+import { motion, useNativeDriver, useReducedMotion } from './motion';
+export type ProfileProps = { user: User; onUserChange: (user: User) => void; onLogout: () => Promise<void>; onBack: () => void; onFavorites?: () => void; section: ProfileSection | null; onSectionChange: (section: ProfileSection | null) => void };
+export type ProfileSection = 'edit' | 'history' | 'preferences' | 'privacy' | 'security';
+type Action = 'name' | 'photo' | 'removePhoto' | 'preferences' | 'password' | 'logout';
+const headingFocusProps = Platform.OS === 'web' ? { tabIndex: -1 } : {};
+export function Profile({ user, onUserChange, onLogout, onBack, onFavorites, section, onSectionChange }: ProfileProps) {
+  const styles = useStyles(); const { t, language, error: languageError } = useLanguage();
+  const { storageError } = useTheme();
   const notifications = useNotificationPreferences();
-  const [section, setSection] = useState<Section | null>(null);
-  const sectionEntrance = useFadeSlideEntrance(section, 6);
+  const reduced = useReducedMotion();
+  const progress = useRef(new Animated.Value(1)).current;
+  const previousSection = useRef(section);
+  const heading = useRef<React.ComponentRef<typeof Text>>(null);
   const [name, setName] = useState(user.nombre); const [actual, setActual] = useState(''); const [password, setPassword] = useState(''); const [confirmation, setConfirmation] = useState('');
-  const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [success, setSuccess] = useState(''); const [fields, setFields] = useState<Record<string, string>>({});
+  const [action, setAction] = useState<Action | null>(null); const busy = action !== null;
+  const [feedbackSection, setFeedbackSection] = useState(section);
+  const [error, setError] = useState(''); const [success, setSuccess] = useState(''); const [fields, setFields] = useState<Record<string, string>>({});
   const [photoVersion, setPhotoVersion] = useState(0); const [headers, setHeaders] = useState<Record<string, string>>(); const [photoReady, setPhotoReady] = useState(false);
   const history = useResource<TripHistoryResponse>(section === 'history' && user.rol === 'pasajero' ? '/viaje/historial' : null);
-  const linkCount = history.data?.vinculos.length ?? 0;
-  const historyEntrance = useListEntrance('profile-history', linkCount + (history.data?.solicitudes.length ?? 0), section === 'history');
-  useEffect(() => { let active = true; setPhotoReady(false);
-    session.get().then(token => { if (active) { setHeaders(token && Platform.OS !== 'web' ? { Authorization: `Bearer ${token}` } : undefined); setPhotoReady(true); } }).catch(reason => setError((reason as Error).message));
+  const [photoError, setPhotoError] = useState('');
+  useEffect(() => { let active = true; setPhotoReady(false); setPhotoError('');
+    session.get().then(token => { if (active) { setHeaders(token && Platform.OS !== 'web' ? { Authorization: `Bearer ${token}` } : undefined); setPhotoReady(true); } }).catch(reason => { if (active) setPhotoError((reason as Error).message); });
     return () => { active = false; };
   }, [user, photoVersion]);
-  async function perform(action: () => Promise<void>) {
-    if (busy) return; setBusy(true); setError(''); setSuccess(''); setFields({});
-    try { await action(); }
+  useLayoutEffect(() => {
+    if (previousSection.current === section) return;
+    previousSection.current = section;
+    if (heading.current) {
+      if (Platform.OS === 'web') heading.current.focus();
+      else AccessibilityInfo.sendAccessibilityEvent(heading.current, 'focus');
+    }
+    if (reduced) return;
+    progress.setValue(0);
+    const animation = Animated.timing(progress, { toValue: 1, duration: motion.screen, easing: motion.easing, useNativeDriver });
+    animation.start();
+    return () => { animation.stop(); progress.setValue(1); };
+  }, [section, reduced, progress]);
+  const select = useCallback((value: ProfileSection | null) => {
+    if (Platform.OS !== 'web') Keyboard.dismiss();
+    setError(''); setSuccess(''); setFields({});
+    onSectionChange(value);
+  }, [onSectionChange]);
+  const back = useCallback(() => {
+    if (section) select(null);
+    else onBack();
+  }, [section, select, onBack]);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { back(); return true; });
+    return () => subscription.remove();
+  }, [back]);
+  async function perform(kind: Action, run: () => Promise<void>) {
+    if (busy) return;
+    if (Platform.OS !== 'web') Keyboard.dismiss();
+    setAction(kind); setFeedbackSection(section); setError(''); setSuccess(''); setFields({});
+    try { await run(); }
     catch (reason) { const failure = reason as Error; if (reason instanceof ApiError) setFields(reason.fields); setError(failure.message); }
-    finally { setBusy(false); }
+    finally { setAction(null); }
   }
-  async function saveName() { await perform(async () => {
+  async function saveName() { await perform('name', async () => {
     const result = await apiJson<{ usuario: User }>('/auth/me', 'PATCH', { nombre: name }); onUserChange(result.usuario); setSuccess(t('profile.saved'));
   }); }
   async function changePassword() {
-    if (busy) return; setBusy(true); setError(''); setSuccess(''); setFields({});
-    try {
-      const result = await api<{ token: string; usuario: User }>('/auth/contrasena', { actual, nueva: password, confirmacion: confirmation });
-      await session.set(result.token); onUserChange(result.usuario); setActual(''); setPassword(''); setConfirmation(''); setSuccess(t('profile.changed'));
-    } catch (reason) {
-      if (reason instanceof ApiError && reason.code === 'CONTRASENA_INCORRECTA') setFields({ actual: t('profile.wrongCurrent') });
-      else { if (reason instanceof ApiError) setFields(reason.fields); setError((reason as Error).message); }
-    } finally { setBusy(false); }
+    await perform('password', async () => {
+      try {
+        const result = await api<{ token: string; usuario: User }>('/auth/contrasena', { actual, nueva: password, confirmacion: confirmation });
+        await session.set(result.token); onUserChange(result.usuario); setActual(''); setPassword(''); setConfirmation(''); setSuccess(t('profile.changed'));
+      } catch (reason) {
+        if (!(reason instanceof ApiError) || reason.code !== 'CONTRASENA_INCORRECTA') throw reason;
+        setFields({ actual: t('profile.wrongCurrent') });
+      }
+    });
   }
-  function select(value: Section) { setSection(section === value ? null : value); setError(''); setSuccess(''); setFields({}); }
   function date(value: string) { const date = new Date(value); return Number.isFinite(date.getTime()) ? date.toLocaleString(language === 'es' ? 'es-CL' : 'en-GB') : t('profile.invalidDate'); }
-  return <View style={styles.page}>
-    <Back onPress={onBack} />
-    <Avatar photoUrl={photoReady && user.tiene_foto ? `${API_URL}/auth/me/foto?v=${photoVersion}` : null} headers={headers} label={user.nombre} size={80} />
-    <View style={{ gap: 6 }}>
-      <Text accessibilityRole="header" style={styles.title}>{user.nombre}</Text>
-      <Text style={styles.body}>{user.correo}</Text>
-      <Text style={styles.small}>{t(`common.${user.rol === 'conductor' ? 'driver' : user.rol === 'administrador' ? 'administrator' : 'passenger'}`)}</Text>
-    </View>
-    <View style={{ gap: 8 }}>
-      <MenuRow title={t('profile.edit')} icon="person-outline" expanded={section === 'edit'} onPress={() => select('edit')} />
-      {onFavorites && <MenuRow title={t('profile.favorites')} icon="heart-outline" onPress={onFavorites} />}
-      {user.rol === 'pasajero' && <MenuRow title={t('profile.history')} icon="time-outline" expanded={section === 'history'} onPress={() => select('history')} />}
-      {([
-        ['preferences', 'settings-outline'], ['privacy', 'shield-checkmark-outline'], ['security', 'lock-closed-outline'],
-      ] as const).map(([value, icon]) => <MenuRow key={value} title={t(`profile.${value}`)} icon={icon} expanded={section === value} onPress={() => select(value)} />)}
-    </View>
-    {!!error && <Notice message={error} />}
-    {!!success && <Notice kind="info" message={success} />}
-    {section === 'edit' && <Animated.View style={[{ gap: 16 }, sectionEntrance]}>
-      <Text accessibilityRole="header" style={styles.section}>{t('profile.edit')}</Text>
-      <Field label={t('profile.name')} value={name} onChangeText={setName} error={fields.nombre} editable={!busy} autoComplete="name" />
-      <Button title={t('profile.saveName')} onPress={() => void saveName()} busy={busy} />
-      <Button title={t('profile.photo')} secondary disabled={busy} onPress={() => void perform(async () => { const updated = await chooseAndUploadPhoto(); if (updated) { onUserChange(updated); setPhotoVersion(value => value + 1); setSuccess(t('profile.saved')); } })} />
-      <Button title={t('profile.removePhoto')} secondary disabled={busy} onPress={() => void perform(async () => { await apiJson('/auth/me/foto', 'DELETE'); setPhotoVersion(value => value + 1); onUserChange({ ...user, tiene_foto: false }); setSuccess(t('profile.saved')); })} />
-    </Animated.View>}
-    {section === 'history' && <Animated.View style={[{ gap: 16 }, sectionEntrance]}>
-      <Text accessibilityRole="header" style={styles.section}>{t('profile.history')}</Text>
-      {history.loading && !history.data && !history.error && <SkeletonRows count={3} />}
-      {!!history.error && <Notice message={history.error} stale={!!history.data} retry={history.reload} />}
-      {history.data && !history.data.vinculos.length && !history.data.solicitudes.length && <Empty title={t('profile.emptyHistory')} text={t('profile.historyHelp')} />}
-      {history.data?.vinculos.map((link, index) => <ScrollReveal key={`link-${link.id}`}><Animated.View style={[styles.listRow, historyEntrance(index)]}><View style={styles.grow}>
-        <Text style={styles.label}>{t('profile.closed', { line: link.linea, direction: link.sentido })}</Text><Text style={styles.small}>{t('profile.historyDate', { date: date(link.fin ?? link.inicio) })}</Text>
-      </View></Animated.View></ScrollReveal>)}
-      {history.data?.solicitudes.map((request, index) => <ScrollReveal key={`request-${request.id}`}><Animated.View style={[styles.listRow, historyEntrance(linkCount + index)]}><View style={styles.grow}>
-        <Text style={styles.label}>{t('profile.historyRequest', { id: request.id, name: request.paradero })}</Text><Text style={styles.body}>{t(`profile.state.${request.estado}`)}</Text><Text style={styles.small}>{t('profile.historyDate', { date: date(request.creada_en) })}</Text>
-      </View></Animated.View></ScrollReveal>)}
-    </Animated.View>}
-    {section === 'preferences' && <Animated.View style={[{ gap: 16 }, sectionEntrance]}>
-      <Text accessibilityRole="header" style={styles.section}>{t('profile.preferences')}</Text>
-      <AppearancePreferences busy={busy} perform={perform} />
-      <Text style={styles.label}>{t('profile.notifications')}</Text>
-      {(['estado_linea_favorita', 'solicitud'] as NotificationType[]).map(type => <View key={type} style={{ gap: 8 }}>
-        <Text style={styles.body}>{t(type === 'solicitud' ? 'profile.requestNotifications' : 'profile.lineNotifications')}</Text>
-        <Segmented label={t(type === 'solicitud' ? 'profile.requestNotifications' : 'profile.lineNotifications')} value={notifications.preferences[type] ? 'on' : 'off'} disabled={busy || notifications.loading} onChange={value => void perform(async () => { await notifications.setPreference(type, value === 'on'); })} options={[{ value: 'on', label: t('profile.yes') }, { value: 'off', label: t('profile.no') }]} />
-      </View>)}
-      <Text style={styles.small}>{t('profile.notificationHelp')}</Text>
-    </Animated.View>}
-    {section === 'privacy' && <Animated.View style={[{ gap: 12 }, sectionEntrance]}><Text accessibilityRole="header" style={styles.section}>{t('profile.privacy')}</Text><Text style={styles.body}>{t('profile.privacyText')}</Text></Animated.View>}
-    {section === 'security' && <Animated.View style={[{ gap: 16 }, sectionEntrance]}>
-      <Text accessibilityRole="header" style={styles.section}>{t('profile.security')}</Text>
-      <Notice kind="info" message={t('profile.warning')} />
-      <Field label={t('profile.currentPassword')} value={actual} onChangeText={setActual} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="current-password" error={fields.actual} editable={!busy} />
-      <Field label={t('profile.newPassword')} value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="new-password" error={fields.nueva} editable={!busy} />
-      <Text style={styles.small}>{t('profile.passwordHelp')}</Text>
-      <Field label={t('profile.confirmPassword')} value={confirmation} onChangeText={setConfirmation} secureTextEntry autoCapitalize="none" autoCorrect={false} error={fields.confirmacion} editable={!busy} />
-      <Button title={t('profile.changePassword')} onPress={() => void changePassword()} busy={busy} />
-    </Animated.View>}
-    <Button title={t('profile.logout')} onPress={() => void perform(onLogout)} busy={busy} secondary />
+  const fieldErrors = feedbackSection === section ? fields : {};
+  const preferenceError = languageError || notifications.error || (storageError ? t('common.storageError') : '');
+  const screenError = (feedbackSection === section ? error : '') || (section === 'preferences' ? preferenceError : !section ? photoError : '');
+  return <View style={{ flex: 1, overflow: 'hidden' }}>
+    <Animated.View style={[styles.page, { flex: 1 }, !reduced && {
+      opacity: progress,
+      transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [section ? 24 : -24, 0] }) }],
+    }]}>
+      <Back onPress={back} />
+      {section ? <Text key={section} ref={heading} accessible accessibilityRole="header" {...headingFocusProps} style={styles.title}>{t(`profile.${section}`)}</Text> : <>
+        <Avatar photoUrl={photoReady && user.tiene_foto ? `${API_URL}/auth/me/foto?v=${photoVersion}` : null} headers={headers} label={user.nombre} size={80} />
+        <View style={{ gap: 6 }}>
+          <Text ref={heading} accessible accessibilityRole="header" {...headingFocusProps} style={styles.title}>{user.nombre}</Text>
+          <Text style={styles.body}>{user.correo}</Text>
+          <Text style={styles.small}>{t(`common.${user.rol === 'conductor' ? 'driver' : user.rol === 'administrador' ? 'administrator' : 'passenger'}`)}</Text>
+        </View>
+        <View style={{ gap: 8 }}>
+          <MenuRow title={t('profile.edit')} icon="person-outline" onPress={() => select('edit')} />
+          {onFavorites && <MenuRow title={t('profile.favorites')} icon="heart-outline" onPress={onFavorites} />}
+          {user.rol === 'pasajero' && <MenuRow title={t('profile.history')} icon="time-outline" onPress={() => select('history')} />}
+          {([
+            ['preferences', 'settings-outline'], ['privacy', 'shield-checkmark-outline'], ['security', 'lock-closed-outline'],
+          ] as const).map(([value, icon]) => <MenuRow key={value} title={t(`profile.${value}`)} icon={icon} onPress={() => select(value)} />)}
+        </View>
+      </>}
+      {!!screenError && <Notice message={screenError} />}
+      {feedbackSection === section && !!success && <Notice kind="success" message={success} />}
+      {section === 'edit' && <>
+        <Field label={t('profile.name')} value={name} onChangeText={setName} error={fieldErrors.nombre} editable={!busy} autoComplete="name" />
+        <Button title={t('profile.saveName')} onPress={() => void saveName()} busy={action === 'name'} disabled={busy && action !== 'name'} />
+        <Button title={t('profile.photo')} secondary busy={action === 'photo'} disabled={busy && action !== 'photo'} onPress={() => void perform('photo', async () => { const updated = await chooseAndUploadPhoto(); if (updated) { onUserChange(updated); setPhotoVersion(value => value + 1); setSuccess(t('profile.saved')); } })} />
+        <Button title={t('profile.removePhoto')} secondary busy={action === 'removePhoto'} disabled={busy && action !== 'removePhoto'} onPress={() => void perform('removePhoto', async () => { await apiJson('/auth/me/foto', 'DELETE'); setPhotoVersion(value => value + 1); onUserChange({ ...user, tiene_foto: false }); setSuccess(t('profile.saved')); })} />
+      </>}
+      {section === 'history' && <>
+        {!history.data && !history.error && <SkeletonRows count={3} />}
+        {!!history.error && <Notice message={history.error} stale={!!history.data} retry={history.reload} />}
+        {history.data && !history.data.vinculos.length && !history.data.solicitudes.length && <Empty title={t('profile.emptyHistory')} text={t('profile.historyHelp')} />}
+        {history.data?.vinculos.map(link => <View key={`link-${link.id}`} style={styles.listRow}><View style={styles.grow}>
+          <Text style={styles.label}>{t('profile.closed', { line: link.linea, direction: link.sentido })}</Text><Text style={styles.small}>{t('profile.historyDate', { date: date(link.fin ?? link.inicio) })}</Text>
+        </View></View>)}
+        {history.data?.solicitudes.map(request => <View key={`request-${request.id}`} style={styles.listRow}><View style={styles.grow}>
+          <Text style={styles.label}>{t('profile.historyRequest', { id: request.id, name: request.paradero })}</Text><Text style={styles.body}>{t(`profile.state.${request.estado}`)}</Text><Text style={styles.small}>{t('profile.historyDate', { date: date(request.creada_en) })}</Text>
+        </View></View>)}
+      </>}
+      {section === 'preferences' && <>
+        <AppearancePreferences busy={busy} perform={run => perform('preferences', run)} />
+        <Text style={styles.label}>{t('profile.notifications')}</Text>
+        {notifications.loading && <Text accessibilityLiveRegion="polite" aria-live="polite" style={styles.small}>{t('common.loading')}</Text>}
+        {(['estado_linea_favorita', 'solicitud'] as NotificationType[]).map(type => <View key={type} style={{ gap: 8 }}>
+          <Text style={styles.body}>{t(type === 'solicitud' ? 'profile.requestNotifications' : 'profile.lineNotifications')}</Text>
+          <Segmented label={t(type === 'solicitud' ? 'profile.requestNotifications' : 'profile.lineNotifications')} value={notifications.preferences[type] ? 'on' : 'off'} disabled={busy || notifications.loading} onChange={value => void perform('preferences', async () => { await notifications.setPreference(type, value === 'on'); })} options={[{ value: 'on', label: t('profile.yes') }, { value: 'off', label: t('profile.no') }]} />
+        </View>)}
+        <Text style={styles.small}>{t('profile.notificationHelp')}</Text>
+      </>}
+      {section === 'privacy' && <Text style={styles.body}>{t('profile.privacyText')}</Text>}
+      {section === 'security' && <>
+        <Notice kind="info" message={t('profile.warning')} />
+        <Field label={t('profile.currentPassword')} value={actual} onChangeText={setActual} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="current-password" error={fieldErrors.actual} editable={!busy} />
+        <Field label={t('profile.newPassword')} value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="new-password" error={fieldErrors.nueva} editable={!busy} />
+        <Text style={styles.small}>{t('profile.passwordHelp')}</Text>
+        <Field label={t('profile.confirmPassword')} value={confirmation} onChangeText={setConfirmation} secureTextEntry autoCapitalize="none" autoCorrect={false} error={fieldErrors.confirmacion} editable={!busy} />
+        <Button title={t('profile.changePassword')} onPress={() => void changePassword()} busy={action === 'password'} disabled={busy && action !== 'password'} />
+      </>}
+      {!section && <Button title={t('profile.logout')} onPress={() => void perform('logout', onLogout)} busy={action === 'logout'} disabled={busy && action !== 'logout'} secondary />}
+    </Animated.View>
   </View>;
 }
 
