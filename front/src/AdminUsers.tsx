@@ -15,6 +15,7 @@ import './i18n/admin';
 import { useTheme } from './theme';
 import { Back, Button, Empty, Field, Notice, Segmented, SkeletonRows, useStyles } from './ui';
 import { useResource } from './useResource';
+import { useConfirm, useUndoToast } from './confirm';
 
 const roles: UserRole[] = ['pasajero', 'conductor', 'administrador'];
 
@@ -25,6 +26,7 @@ function roleLabelKey(role: UserRole): string {
 export function AdminUsers({ onBack }: { onBack?: () => void }) {
   const { t } = useLanguage();
   const styles = useStyles();
+  const confirm = useConfirm();
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
   const [roleFilter, setRoleFilter] = useState<UserRole | ''>('');
@@ -60,6 +62,19 @@ export function AdminUsers({ onBack }: { onBack?: () => void }) {
       setCreateError(t('admin.users.requiredFields'));
       return;
     }
+    const ok = await confirm({
+      title: t('admin.users.confirmCreateTitle'),
+      message: t('admin.users.confirmCreateMessage', { name: nombre }),
+      details: [
+        { label: t('admin.users.driverName'), after: nombre },
+        { label: t('admin.users.driverEmail'), after: correo },
+        { label: t('admin.users.detailRole'), after: t('common.driver') },
+      ],
+      confirmLabel: t('admin.confirmAction'),
+      cancelLabel: t('common.cancel'),
+      tone: 'default',
+    });
+    if (!ok) return;
     createLock.current = true;
     setCreating(true);
     setCreateError('');

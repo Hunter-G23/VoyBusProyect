@@ -19,6 +19,7 @@ export type AdminUsersResponse = {
   pagina?: number;
   paginas?: number;
   por_pagina?: number;
+  limite?: number;
 };
 
 export type AdminUsersQuery = {
@@ -191,11 +192,11 @@ export function updateLine(id: number, input: PatchLineInput): Promise<{ linea: 
 }
 
 export function listLineRoutes(lineId: number): Promise<{ recorridos: AdminRoute[] }> {
-  return api<{ recorridos: AdminRoute[] }>(`/admin/lineas/${lineId}/recorridos`);
+  return api<{ recorridos: AdminRoute[] }>(`/admin/recorridos?linea_id=${lineId}`);
 }
 
 export function createRoute(lineId: number, input: CreateRouteInput): Promise<{ recorrido: AdminRoute }> {
-  return api<{ recorrido: AdminRoute }>(`/admin/lineas/${lineId}/recorridos`, input);
+  return api<{ recorrido: AdminRoute }>('/admin/recorridos', { ...input, linea_id: lineId });
 }
 
 export function updateRoute(id: number, input: PatchRouteInput): Promise<{ recorrido: AdminRoute }> {
@@ -206,8 +207,15 @@ export function listRouteStops(routeId: number): Promise<{ paraderos: Stop[] }> 
   return api<{ paraderos: Stop[] }>(`/red/recorridos/${routeId}/paraderos`);
 }
 
-export function saveRouteStops(routeId: number, stopIds: number[]): Promise<{ paraderos?: Stop[] }> {
-  return apiJson<{ paraderos?: Stop[] }>(`/admin/recorridos/${routeId}/paraderos`, 'PUT', { paraderos: stopIds });
+export function saveRouteStops(
+  routeId: number,
+  stopIds: number[],
+): Promise<{ paraderos?: { id: number; paradero_id: number; posicion: number }[] }> {
+  return apiJson<{ paraderos?: { id: number; paradero_id: number; posicion: number }[] }>(
+    `/admin/recorridos/${routeId}/paraderos`,
+    'PUT',
+    { paraderos: stopIds.map((paradero_id, index) => ({ paradero_id, posicion: index + 1 })) },
+  );
 }
 
 export function listStops(): Promise<{ paraderos: AdminStop[] }> {

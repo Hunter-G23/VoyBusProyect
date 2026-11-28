@@ -8,6 +8,7 @@ import { Button, Empty, Icon, SkeletonRows, Notice, useStyles } from './ui';
 import { useTheme } from './theme';
 import { useLanguage } from './i18n';
 import { useFadeSlideEntrance, useListEntrance, ScrollReveal } from './motion';
+import { useConfirm } from './confirm';
 import './i18n/driver';
 type Options = {
   vehiculos: { id: number; codigo_vinculacion: string; patente: string }[];
@@ -16,12 +17,12 @@ type Options = {
 
 export function Driver() {
   const theme = useTheme(); const styles = useStyles(); const { t, language } = useLanguage();
+  const confirm = useConfirm();
   const inbox = useResource<Inbox>('/conductor/servicio/solicitudes', true); const service = inbox.data?.servicio;
   const options = useResource<Options>(inbox.data && !service ? '/conductor/opciones' : null);
   const routeStops = useResource<{ paraderos: Stop[] }>(service ? `/red/recorridos/${service.recorrido_id}/paraderos` : null);
   const [vehicleId, setVehicleId] = useState<number>();
   const [routeId, setRouteId] = useState<number>();
-  const [confirmClose, setConfirmClose] = useState(false);
   const [action, setAction] = useState('');
   const [error, setError] = useState('');
   const lock = useRef(false);
@@ -41,8 +42,11 @@ export function Driver() {
     lock.current = true; setAction(name); setError('');
     try {
       await work();
-      setConfirmClose(false);
-      if (name === 'close') { setVehicleId(undefined); setRouteId(undefined); }
+      if (name === 'close') {
+        setVehicleId(undefined);
+        setRouteId(undefined);
+        inbox.replace({ servicio: null, solicitudes: [], paraderos: [], avisos: [] });
+      }
     } catch (reason) {
       setError((reason as Error).message);
       if (name === 'start') await options.reload(true);
@@ -53,8 +57,65 @@ export function Driver() {
   const stopCount = inbox.data?.paraderos.length ?? 0;
   const entrance = useListEntrance('driver-inbox', stopCount + (inbox.data?.solicitudes.length ?? 0), !!service);
   const contentEntrance = useFadeSlideEntrance(service ? `service-${service.codigo_vinculacion}` : inbox.data ? 'no-service' : null, 8);
-  const count = (count: number) => t(count === 1 ? 'driver.one' : 'driver.many', { count });
+  const count = (value: number) => t(value === 1 ? 'driver.one' : 'driver.many', { count: value });
+  const noticeCount = (value: number) => t(value === 1 ? 'driver.oneNotice' : 'driver.manyNotices', { count: value });
   const time = (value: string | Date) => { const date = new Date(value); return Number.isFinite(date.getTime()) ? date.toLocaleTimeString(language === 'es' ? 'es-CL' : 'en-GB') : t('driver.invalidTime'); };
+
+  async function requestStart() {
+    const vehicle = vehicles.find(item => item.id === vehicleId);
+    const route = routes.find(item => item.id === routeId);
+    if (!vehicle || !route) return;
+    const ok = await confirm({
+      title: t('driver.confirmStartTitle'),
+      message: t('driver.confirmStartMessage'),
+      details: [
+        { label: t('driver.detailVehicle'), after: vehicle.label },
+        { label: t('driver.detailRoute'), after: route.label },
+      ],
+      confirmLabel: t('driver.confirmStart'),
+      cancelLabel: t('common.cancel'),
+      tone: 'default',
+    });
+    if (!ok) return;
+    await perform('start', () => post('/conductor/servicio', { vehiculo_id: vehicleId, recorrido_id: routeId }));
+  }
+
+  async function requestClose() {
+    if (!service) return;
+    setError('');
+    const requestsText = count(inbox.data?.solicitudes.length ?? 0);
+    const noticesText = noticeCount(inbox.data?.avisos?.length ?? 0);
+    const ok = await confirm({
+      title: t('driver.close'),
+      message: t('driver.closeSummary', { code: service.codigo_vinculacion, requests: requestsText, notices: noticesText }),
+      details: [
+        { label: t('driver.detailService'), before: `${service.codigo_vinculacion} · ${service.linea}`, after: t('driver.statusClosed') },
+        { label: t('driver.detailImpact'), after: t('driver.closeImpact', { requests: requestsText, notices: noticesText }) },
+      ],
+      confirmLabel: t('driver.confirmClose'),
+      cancelLabel: t('driver.keepService'),
+      tone: 'danger',
+    });
+    if (!ok) return;
+    await perform('close', () => post('/conductor/servicio/cerrar', {}, service.id));
+  }
+
+  async function requestComplete(item: Inbox['solicitudes'][number]) {
+    const currentStatus = t(item.estado === 'pendiente' ? 'driver.pending' : 'driver.acknowledged');
+    const ok = await confirm({
+      title: t('driver.confirmCompleteTitle'),
+      message: t('driver.confirmCompleteMessage', { id: item.id, stop: item.paradero }),
+      details: [
+        { label: t('driver.detailRequest', { id: item.id }), before: currentStatus, after: t('driver.complete') },
+        { label: t('driver.detailStop'), after: item.paradero },
+      ],
+      confirmLabel: t('driver.confirmComplete'),
+      cancelLabel: t('common.cancel'),
+      tone: 'default',
+    });
+    if (!ok) return;
+    await perform(`done-${item.id}`, () => apiJson(`/conductor/solicitudes/${item.id}`, 'PATCH', { estado: 'atendida' }));
+  }
   return <View style={styles.page}>
     <Text accessibilityRole="header" style={styles.title}>{t('driver.title')}</Text><Text style={styles.subtitle}>{t('driver.intro')}</Text>
     {inbox.loading && !inbox.data && !inbox.error && <SkeletonRows count={3} />}
@@ -71,15 +132,10 @@ export function Driver() {
           : t('driver.currentPosition', { position: service.ultima_posicion })}</Text>
         {!!routeStops.error && <Notice message={routeStops.error} retry={busy ? undefined : routeStops.reload} />}
         {!routeStops.data && !routeStops.error && <SkeletonRows count={1} />}
-        {nextStop && <Button title={t('driver.advance', { name: nextStop.nombre })} disabled={busy || confirmClose || !!routeStops.error}
+        {nextStop && <Button title={t('driver.advance', { name: nextStop.nombre })} disabled={busy || !!routeStops.error}
           busy={action === 'advance'} onPress={() => void perform('advance', () => post('/conductor/servicio/avance', { posicion: nextStop.posicion }, service.id))} />}
         {routeStops.data && !nextStop && <Text style={styles.small}>{t('driver.lastStop')}</Text>}
-        {confirmClose ? <>
-          <Notice kind="info" message={t('driver.closeHelp')} />
-          <Button title={t('driver.confirmClose')} busy={action === 'close'} disabled={busy}
-            onPress={() => void perform('close', () => post('/conductor/servicio/cerrar', {}, service.id))} />
-          <Button title={t('driver.keepService')} secondary disabled={busy} onPress={() => setConfirmClose(false)} />
-        </> : <Button title={t('driver.close')} secondary disabled={busy} onPress={() => { setError(''); setConfirmClose(true); }} />}
+        <Button title={t('driver.close')} secondary busy={action === 'close'} disabled={busy} onPress={() => void requestClose()} />
       </View>}
       {!service && <View style={{ gap: 12 }}>
         <Empty title={t('driver.noService')} text={t('driver.noServiceHelp')} />
@@ -90,7 +146,7 @@ export function Driver() {
           <ServiceChoice title={t('driver.chooseRoute')} items={routes} selected={routeId} onSelect={setRouteId} disabled={busy} />
           <Button title={t('driver.start')} busy={action === 'start'}
             disabled={busy || !vehicles.some(item => item.id === vehicleId) || !routes.some(item => item.id === routeId)}
-            onPress={() => void perform('start', () => post('/conductor/servicio', { vehiculo_id: vehicleId, recorrido_id: routeId }))} />
+            onPress={() => void requestStart()} />
         </View>}
       </View>}
       {service && <>
@@ -105,10 +161,10 @@ export function Driver() {
           {inbox.data.solicitudes.map((item, index) => <ScrollReveal key={item.id}><Animated.View testID={`driver-request-${item.id}`} style={[styles.panel, entrance(stopCount + index)]}>
             <Text style={styles.label}>{t('driver.request', { id: item.id })}</Text>
             <Text style={styles.body}>{item.paradero}</Text><Text style={styles.small}>{t(item.estado === 'pendiente' ? 'driver.pending' : 'driver.acknowledged')} · {time(item.creada_en)}</Text>
-            {item.estado === 'pendiente' && <Button title={t('driver.acknowledge')} secondary disabled={busy || confirmClose} busy={action === `ack-${item.id}`}
+            {item.estado === 'pendiente' && <Button title={t('driver.acknowledge')} secondary disabled={busy} busy={action === `ack-${item.id}`}
               onPress={() => void perform(`ack-${item.id}`, () => apiJson(`/conductor/solicitudes/${item.id}`, 'PATCH', { estado: 'reconocida' }))} />}
-            <Button title={t('driver.complete')} disabled={busy || confirmClose} busy={action === `done-${item.id}`}
-              onPress={() => void perform(`done-${item.id}`, () => apiJson(`/conductor/solicitudes/${item.id}`, 'PATCH', { estado: 'atendida' }))} />
+            <Button title={t('driver.complete')} disabled={busy} busy={action === `done-${item.id}`}
+              onPress={() => void requestComplete(item)} />
           </Animated.View></ScrollReveal>)}
         </View>}
         {!!inbox.data.avisos?.length && <View style={styles.list}>

@@ -5,7 +5,8 @@ import { apiJson } from './api';
 import { useResource } from './useResource';
 import { Back, Button, Empty, LinePlate, MenuRow, SkeletonRows, Notice, Segmented, useStyles } from './ui';
 import { useLanguage } from './i18n';
-import { useFadeSlideEntrance, useListEntrance, ScrollReveal } from './motion';
+import { useListEntrance, ScrollReveal } from './motion';
+import { useConfirm } from './confirm';
 import { AdminHome } from './AdminHome';
 import './i18n/admin';
 
@@ -54,9 +55,9 @@ export function AdminLinesView({
 function AdminRow({ line, event, onChanged }: { line: Line; event?: StateEvent; onChanged: () => Promise<void> }) {
   const { t, language } = useLanguage();
   const styles = useStyles();
+  const confirm = useConfirm();
   const current = line.modo_estado === 'auto' ? 'auto' : line.estado ?? 'activa';
   const [status, setStatus] = useState<StateChoice>(current);
-  const [confirmation, setConfirmation] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
@@ -69,7 +70,6 @@ function AdminRow({ line, event, onChanged }: { line: Line; event?: StateEvent; 
     setSaved(false);
     try {
       await apiJson(`/admin/lineas/${line.id}/estado`, 'PATCH', status === 'auto' ? { modo_estado: status } : { estado: status });
-      setConfirmation(false);
       setSaved(true);
       await onChanged();
     } catch (reason) {
@@ -78,18 +78,25 @@ function AdminRow({ line, event, onChanged }: { line: Line; event?: StateEvent; 
       setBusy(false);
     }
   }
-  const confirmEntrance = useFadeSlideEntrance(confirmation ? `confirm-${status}` : null, -6);
+  async function requestUpdate() {
+    const ok = await confirm({
+      title: t('admin.confirmStateTitle', { code: line.codigo }),
+      message: status === 'auto' ? t('admin.questionAuto', { code: line.codigo }) : t('admin.question', { code: line.codigo, state: label(status) }),
+      details: [{ label: t('admin.detailState', { code: line.codigo }), before: label(current), after: label(status) }],
+      confirmLabel: t('admin.confirm'),
+      cancelLabel: t('admin.cancel'),
+      tone: status === 'inactiva' ? 'danger' : 'default',
+    });
+    if (!ok) return;
+    await update();
+  }
   const date = event ? new Date(event.fecha) : null;
   return <View testID={`admin-line-${line.codigo}`} style={{ gap: 12, paddingBottom: 20 }}>
     <LinePlate line={line} status={line.estado ?? 'activa'} />
-    <Segmented label={t('admin.selector', { code: line.codigo })} value={status} disabled={busy} onChange={value => { setStatus(value); setConfirmation(false); setSaved(false); }} options={stateChoices.map(value => ({ value, label: label(value) }))} />
+    <Segmented label={t('admin.selector', { code: line.codigo })} value={status} disabled={busy} onChange={value => { setStatus(value); setSaved(false); }} options={stateChoices.map(value => ({ value, label: label(value) }))} />
     <Text style={styles.small}>{event ? t('admin.last', { name: event.admin_nombre, date: date && Number.isFinite(date.getTime()) ? date.toLocaleString(language === 'es' ? 'es-CL' : 'en-GB') : t('admin.invalidDate') }) : t('admin.noChanges')}</Text>
     {!!error && <Notice message={error} retry={status !== current ? update : undefined} />}
     {saved && <Notice kind="success" message={t('admin.saved')} />}
-    {confirmation ? <Animated.View style={[{ gap: 12 }, confirmEntrance]}>
-      <Notice kind="info" message={status === 'auto' ? t('admin.questionAuto', { code: line.codigo }) : t('admin.question', { code: line.codigo, state: label(status) })} />
-      <Button title={t('admin.confirm')} onPress={() => void update()} busy={busy} />
-      <Button title={t('admin.cancel')} onPress={() => setConfirmation(false)} disabled={busy} secondary />
-    </Animated.View> : <Button title={t('admin.change')} onPress={() => setConfirmation(true)} disabled={status === current || busy} expanded={confirmation} secondary />}
+    <Button title={t('admin.change')} onPress={() => void requestUpdate()} disabled={status === current || busy} busy={busy} secondary />
   </View>;
 }
