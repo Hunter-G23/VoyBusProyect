@@ -7,8 +7,7 @@ test('administrator confirms status changes and sees the audit actor', async ({ 
   const line = page.getByTestId('admin-line-129');
   await line.getByRole('radio', { name: 'Temporalmente inactiva', exact: true }).click();
   await line.getByRole('button', { name: 'Cambiar estado', exact: true }).click();
-  await expect(line.getByRole('button', { name: 'Confirmar cambio', exact: true })).toBeVisible();
-  await line.getByRole('button', { name: 'Confirmar cambio', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirmar cambio', exact: true }).click();
   await expect(line.getByText(/Último cambio:/)).toBeVisible();
   await expect(line.getByText('Temporalmente inactiva', { exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Volver', exact: true }).click();
@@ -19,7 +18,7 @@ test('administrator confirms status changes and sees the audit actor', async ({ 
   const restored = page.getByTestId('admin-line-129');
   await restored.getByRole('radio', { name: 'Automático', exact: true }).click();
   await restored.getByRole('button', { name: 'Cambiar estado', exact: true }).click();
-  await restored.getByRole('button', { name: 'Confirmar cambio', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirmar cambio', exact: true }).click();
   await expect(restored.getByText('Estado guardado.', { exact: true })).toBeVisible();
   await expect(restored.getByRole('button', { name: 'Cambiar estado', exact: true })).toBeDisabled();
   await expect(restored.getByRole('radio', { name: 'Automático', exact: true })).toBeChecked();
@@ -41,6 +40,7 @@ test('administrator creates a driver from Users screen', async ({ page }) => {
   await page.getByLabel('Correo electrónico', { exact: true }).fill(email);
   await page.getByLabel('Contraseña inicial', { exact: true }).fill('ClaveSegura123');
   await page.getByRole('button', { name: 'Registrar conductor', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
 
   await expect(page.getByText('Conductor Carlos Conductor creado.', { exact: true })).toBeVisible();
   await expect(page.getByText(email, { exact: true })).toBeVisible();
@@ -59,14 +59,17 @@ test('administrator deactivates a user with confirmation', async ({ page }) => {
   await page.getByLabel('Correo electrónico', { exact: true }).fill(email);
   await page.getByLabel('Contraseña inicial', { exact: true }).fill('ClaveSegura123');
   await page.getByRole('button', { name: 'Registrar conductor', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
   await expect(page.getByText(email, { exact: true })).toBeVisible();
 
   await page.getByLabel('Buscar por nombre o correo', { exact: true }).fill(email);
   const row = page.locator('[data-testid^="admin-user-"]').filter({ hasText: email }).first();
   await row.getByRole('button', { name: 'Desactivar', exact: true }).click();
-  await row.getByRole('button', { name: 'Confirmar', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
 
   await expect(row.getByText('Inactivo', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Deshacer', exact: true }).click();
+  await expect(row.getByText('Activo', { exact: true })).toBeVisible();
 });
 
 test('creating a duplicate vehicle displays an error', async ({ page }) => {

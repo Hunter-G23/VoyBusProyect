@@ -20,6 +20,7 @@ import './i18n/admin';
 import { useTheme } from './theme';
 import { Back, Button, Empty, Field, Notice, Segmented, SkeletonRows, useStyles } from './ui';
 import { useResource } from './useResource';
+import { useConfirm, useUndoToast } from './confirm';
 
 type NetworkTab = 'lines' | 'stops';
 
@@ -209,10 +210,11 @@ function NetworkLineRow({
   const { t } = useLanguage();
   const theme = useTheme();
   const styles = useStyles();
+  const confirm = useConfirm();
+  const { showUndo } = useUndoToast();
   const active = isFlagActive(line.activa ?? line.activo);
 
   const [editing, setEditing] = useState(false);
-  const [confirmToggle, setConfirmToggle] = useState(false);
   const [code, setCode] = useState(line.codigo);
   const [name, setName] = useState(line.nombre);
   const [busy, setBusy] = useState(false);
@@ -260,10 +262,30 @@ function NetworkLineRow({
     setError('');
     setSaved(false);
     try {
+      const ok = await confirm({
+        title: t(active ? 'admin.network.confirmDeactivateLineTitle' : 'admin.network.confirmActivateLineTitle'),
+        message: t(active ? 'admin.network.confirmDeactivateLine' : 'admin.network.confirmActivateLine', { code: line.codigo }),
+        details: [{
+          label: t('admin.statusLabel'),
+          before: t(active ? 'admin.statusActive' : 'admin.statusInactive'),
+          after: t(active ? 'admin.statusInactive' : 'admin.statusActive'),
+        }],
+        confirmLabel: t('common.confirm'),
+        tone: active ? 'danger' : 'default',
+      });
+      if (!ok) return;
       await updateLine(line.id, { activa: !active });
-      setConfirmToggle(false);
       setSaved(true);
       await onUpdated();
+      if (active) {
+        showUndo({
+          message: t('admin.network.lineDeactivatedUndo', { code: line.codigo }),
+          onUndo: async () => {
+            await updateLine(line.id, { activa: true });
+            await onUpdated();
+          },
+        });
+      }
     } catch (reason) {
       setError((reason as Error).message);
     } finally {
@@ -306,21 +328,6 @@ function NetworkLineRow({
             <Button title={t('common.cancel')} secondary disabled={busy} onPress={() => setEditing(false)} />
           </View>
         </View>
-      ) : confirmToggle ? (
-        <View style={{ gap: 10 }}>
-          <Notice
-            kind="info"
-            message={
-              active
-                ? t('admin.network.confirmDeactivateLine', { code: line.codigo })
-                : t('admin.network.confirmActivateLine', { code: line.codigo })
-            }
-          />
-          <View style={styles.row}>
-            <Button title={t('admin.confirmAction')} busy={busy} onPress={() => void toggleActive()} style={styles.grow} />
-            <Button title={t('common.cancel')} secondary disabled={busy} onPress={() => setConfirmToggle(false)} />
-          </View>
-        </View>
       ) : (
         <View style={styles.row}>
           <Button title={t('admin.network.viewRoutes')} disabled={busy} onPress={onRoutes} style={styles.grow} />
@@ -329,7 +336,7 @@ function NetworkLineRow({
             title={active ? t('admin.deactivate') : t('admin.activate')}
             secondary
             disabled={busy}
-            onPress={() => { setConfirmToggle(true); setError(''); setSaved(false); }}
+            onPress={() => void toggleActive()}
           />
         </View>
       )}
@@ -348,7 +355,7 @@ function LineRoutesView({
 }) {
   const { t } = useLanguage();
   const styles = useStyles();
-  const routes = useResource<{ recorridos: AdminRoute[] }>(`/admin/lineas/${line.id}/recorridos`);
+  const routes = useResource<{ recorridos: AdminRoute[] }>(`/admin/recorridos?linea_id=${line.id}`);
 
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState('');
@@ -461,10 +468,11 @@ function NetworkRouteRow({
   const { t } = useLanguage();
   const theme = useTheme();
   const styles = useStyles();
+  const confirm = useConfirm();
+  const { showUndo } = useUndoToast();
   const active = isFlagActive(route.activo);
 
   const [editing, setEditing] = useState(false);
-  const [confirmToggle, setConfirmToggle] = useState(false);
   const [name, setName] = useState(route.nombre);
   const [direction, setDirection] = useState(route.sentido);
   const [origin, setOrigin] = useState(route.origen);
@@ -518,10 +526,30 @@ function NetworkRouteRow({
     setError('');
     setSaved(false);
     try {
+      const ok = await confirm({
+        title: t(active ? 'admin.network.confirmDeactivateRouteTitle' : 'admin.network.confirmActivateRouteTitle'),
+        message: t(active ? 'admin.network.confirmDeactivateRoute' : 'admin.network.confirmActivateRoute', { name: route.nombre }),
+        details: [{
+          label: t('admin.statusLabel'),
+          before: t(active ? 'admin.statusActive' : 'admin.statusInactive'),
+          after: t(active ? 'admin.statusInactive' : 'admin.statusActive'),
+        }],
+        confirmLabel: t('common.confirm'),
+        tone: active ? 'danger' : 'default',
+      });
+      if (!ok) return;
       await updateRoute(route.id, { activo: !active });
-      setConfirmToggle(false);
       setSaved(true);
       await onUpdated();
+      if (active) {
+        showUndo({
+          message: t('admin.network.routeDeactivatedUndo', { name: route.nombre }),
+          onUndo: async () => {
+            await updateRoute(route.id, { activo: true });
+            await onUpdated();
+          },
+        });
+      }
     } catch (reason) {
       setError((reason as Error).message);
     } finally {
@@ -556,21 +584,6 @@ function NetworkRouteRow({
             <Button title={t('common.cancel')} secondary disabled={busy} onPress={() => setEditing(false)} />
           </View>
         </View>
-      ) : confirmToggle ? (
-        <View style={{ gap: 10 }}>
-          <Notice
-            kind="info"
-            message={
-              active
-                ? t('admin.network.confirmDeactivateRoute', { name: route.nombre })
-                : t('admin.network.confirmActivateRoute', { name: route.nombre })
-            }
-          />
-          <View style={styles.row}>
-            <Button title={t('admin.confirmAction')} busy={busy} onPress={() => void toggleActive()} style={styles.grow} />
-            <Button title={t('common.cancel')} secondary disabled={busy} onPress={() => setConfirmToggle(false)} />
-          </View>
-        </View>
       ) : (
         <View style={styles.row}>
           <Button title={t('admin.network.editStops')} disabled={busy} onPress={onStops} style={styles.grow} />
@@ -579,7 +592,7 @@ function NetworkRouteRow({
             title={active ? t('admin.deactivate') : t('admin.activate')}
             secondary
             disabled={busy}
-            onPress={() => { setConfirmToggle(true); setError(''); setSaved(false); }}
+            onPress={() => void toggleActive()}
           />
         </View>
       )}
@@ -591,10 +604,12 @@ function RouteSequenceView({ route, onBack }: { route: AdminRoute; onBack: () =>
   const { t } = useLanguage();
   const theme = useTheme();
   const styles = useStyles();
+  const confirm = useConfirm();
   const currentStops = useResource<{ paraderos: Stop[] }>(`/red/recorridos/${route.id}/paraderos`);
   const catalog = useResource<{ paraderos: AdminStop[] }>('/admin/paraderos');
 
   const [sequence, setSequence] = useState<SequenceItem[]>([]);
+  const [savedStopIds, setSavedStopIds] = useState<number[] | null>(null);
   const [dirty, setDirty] = useState(false);
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
@@ -605,14 +620,14 @@ function RouteSequenceView({ route, onBack }: { route: AdminRoute; onBack: () =>
 
   useEffect(() => {
     if (!currentStops.data) return;
-    setSequence(
-      currentStops.data.paraderos.map((stop) => ({
-        key: `seq-${++nextKey.current}`,
-        paradero_id: stop.paradero_id ?? stop.id,
-        codigo: stop.codigo,
-        nombre: stop.nombre,
-      })),
-    );
+    const items = currentStops.data.paraderos.map((stop) => ({
+      key: `seq-${++nextKey.current}`,
+      paradero_id: stop.paradero_id ?? stop.id,
+      codigo: stop.codigo,
+      nombre: stop.nombre,
+    }));
+    setSequence(items);
+    setSavedStopIds(items.map((item) => item.paradero_id));
     setDirty(false);
   }, [currentStops.data]);
 
@@ -654,13 +669,40 @@ function RouteSequenceView({ route, onBack }: { route: AdminRoute; onBack: () =>
   }
 
   async function save() {
-    if (lock.current) return;
+    if (lock.current || savedStopIds === null || currentStops.loading) return;
     lock.current = true;
     setSaving(true);
     setError('');
     setSaved(false);
     try {
-      await saveRouteStops(route.id, sequence.map((item) => item.paradero_id));
+      const stopIds = sequence.map((item) => item.paradero_id);
+      const unmatchedBefore: (number | null)[] = [...savedStopIds];
+      const keptIndices = stopIds.flatMap((id) => {
+        const index = unmatchedBefore.indexOf(id);
+        if (index === -1) return [];
+        unmatchedBefore[index] = null;
+        return [index];
+      });
+      const originalOrder = [...keptIndices].sort((a, b) => a - b);
+      const ok = await confirm({
+        title: t('admin.network.confirmSequenceTitle'),
+        message: t('admin.network.confirmSequenceMessage', { route: route.nombre }),
+        details: [
+          { label: t('admin.network.detailStopsCount'), before: String(savedStopIds.length), after: String(stopIds.length) },
+          {
+            label: t('admin.network.detailChanges'),
+            after: t('admin.network.sequenceSummary', {
+              added: stopIds.length - keptIndices.length,
+              removed: savedStopIds.length - keptIndices.length,
+              moved: keptIndices.filter((index, position) => index !== originalOrder[position]).length,
+            }),
+          },
+        ],
+        confirmLabel: t('common.confirm'),
+      });
+      if (!ok) return;
+      await saveRouteStops(route.id, stopIds);
+      setSavedStopIds(stopIds);
       setDirty(false);
       setSaved(true);
       await currentStops.reload();
@@ -719,7 +761,7 @@ function RouteSequenceView({ route, onBack }: { route: AdminRoute; onBack: () =>
       <Button
         title={t('admin.network.saveSequence')}
         busy={saving}
-        disabled={!dirty}
+        disabled={!dirty || savedStopIds === null || currentStops.loading}
         onPress={() => void save()}
       />
 
@@ -910,10 +952,11 @@ function NetworkStopRow({ stop, onUpdated }: { stop: AdminStop; onUpdated: () =>
   const { t } = useLanguage();
   const theme = useTheme();
   const styles = useStyles();
+  const confirm = useConfirm();
+  const { showUndo } = useUndoToast();
   const active = isFlagActive(stop.activo);
 
   const [editing, setEditing] = useState(false);
-  const [confirmToggle, setConfirmToggle] = useState(false);
   const [code, setCode] = useState(stop.codigo);
   const [name, setName] = useState(stop.nombre);
   const [lat, setLat] = useState(String(stop.latitud));
@@ -976,10 +1019,30 @@ function NetworkStopRow({ stop, onUpdated }: { stop: AdminStop; onUpdated: () =>
     setError('');
     setSaved(false);
     try {
+      const ok = await confirm({
+        title: t(active ? 'admin.network.confirmDeactivateStopTitle' : 'admin.network.confirmActivateStopTitle'),
+        message: t(active ? 'admin.network.confirmDeactivateStop' : 'admin.network.confirmActivateStop', { code: stop.codigo }),
+        details: [{
+          label: t('admin.statusLabel'),
+          before: t(active ? 'admin.statusActive' : 'admin.statusInactive'),
+          after: t(active ? 'admin.statusInactive' : 'admin.statusActive'),
+        }],
+        confirmLabel: t('common.confirm'),
+        tone: active ? 'danger' : 'default',
+      });
+      if (!ok) return;
       await updateStop(stop.id, { activo: !active });
-      setConfirmToggle(false);
       setSaved(true);
       await onUpdated();
+      if (active) {
+        showUndo({
+          message: t('admin.network.stopDeactivatedUndo', { code: stop.codigo }),
+          onUndo: async () => {
+            await updateStop(stop.id, { activo: true });
+            await onUpdated();
+          },
+        });
+      }
     } catch (reason) {
       setError((reason as Error).message);
     } finally {
@@ -1033,21 +1096,6 @@ function NetworkStopRow({ stop, onUpdated }: { stop: AdminStop; onUpdated: () =>
             <Button title={t('common.cancel')} secondary disabled={busy} onPress={() => setEditing(false)} />
           </View>
         </View>
-      ) : confirmToggle ? (
-        <View style={{ gap: 10 }}>
-          <Notice
-            kind="info"
-            message={
-              active
-                ? t('admin.network.confirmDeactivateStop', { code: stop.codigo })
-                : t('admin.network.confirmActivateStop', { code: stop.codigo })
-            }
-          />
-          <View style={styles.row}>
-            <Button title={t('admin.confirmAction')} busy={busy} onPress={() => void toggleActive()} style={styles.grow} />
-            <Button title={t('common.cancel')} secondary disabled={busy} onPress={() => setConfirmToggle(false)} />
-          </View>
-        </View>
       ) : (
         <View style={styles.row}>
           <Button
@@ -1061,7 +1109,7 @@ function NetworkStopRow({ stop, onUpdated }: { stop: AdminStop; onUpdated: () =>
             title={active ? t('admin.deactivate') : t('admin.activate')}
             secondary
             disabled={busy}
-            onPress={() => { setConfirmToggle(true); setError(''); setSaved(false); }}
+            onPress={() => void toggleActive()}
             style={styles.grow}
           />
         </View>

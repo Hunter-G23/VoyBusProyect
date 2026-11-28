@@ -80,6 +80,7 @@ test('nueve requisitos integrados, persistencia y errores recuperables', async (
   await driverReceipt.getByRole('button', { name: 'Reconocer', exact: true }).click();
   await expect(page.getByText('Reconocida por el conductor', { exact: true })).toBeVisible();
   await driverReceipt.getByRole('button', { name: 'Atendida', exact: true }).click();
+  await driver.getByRole('button', { name: 'Marcar atendida', exact: true }).click();
   await expect(page.getByText('Solicitud atendida', { exact: true })).toBeVisible();
   await expect(driverReceipt).toHaveCount(0);
   await context.close(); expect(errors).toEqual([]);
@@ -115,6 +116,7 @@ test('el conductor inicia un servicio, avanza y confirma el cierre', async ({ pa
     await page.getByRole('button', { name: 'Elegir recorrido', exact: true }).click();
     await page.getByRole('button', { name: `Línea ${route.linea} · ${route.nombre} · ${route.sentido}`, exact: true }).click();
     await start.click();
+    await page.getByRole('button', { name: 'Confirmar inicio', exact: true }).click();
     await expect(active).toBeVisible();
     const advance = page.getByRole('button', { name: /^Avanzar a / });
     await expect(advance).toBeEnabled();

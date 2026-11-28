@@ -53,6 +53,8 @@ export function AdminUsers({ onBack }: { onBack?: () => void }) {
 
   const path = buildUsersPath({ q: debounced, rol: roleFilter, activo: statusFilter, pagina: page });
   const users = useResource<AdminUsersResponse>(path);
+  const reloadUsers = useRef(users.reload);
+  reloadUsers.current = users.reload;
 
   async function submitDriver() {
     if (createLock.current) return;
@@ -68,7 +70,7 @@ export function AdminUsers({ onBack }: { onBack?: () => void }) {
       details: [
         { label: t('admin.users.driverName'), after: nombre },
         { label: t('admin.users.driverEmail'), after: correo },
-        { label: t('admin.users.detailRole'), after: t('common.driver') },
+        { label: t('admin.users.detailRole'), before: t('admin.users.noAccount'), after: t('common.driver') },
       ],
       confirmLabel: t('admin.confirmAction'),
       cancelLabel: t('common.cancel'),
@@ -98,8 +100,9 @@ export function AdminUsers({ onBack }: { onBack?: () => void }) {
   }
 
   const list = users.data?.usuarios ?? [];
-  const totalPages = users.data?.paginas ?? (users.data?.total && users.data?.por_pagina
-    ? Math.max(1, Math.ceil(users.data.total / users.data.por_pagina))
+  const pageSize = users.data?.limite ?? users.data?.por_pagina;
+  const totalPages = users.data?.paginas ?? (users.data?.total && pageSize
+    ? Math.max(1, Math.ceil(users.data.total / pageSize))
     : undefined);
   const hasPrev = page > 1;
   const hasNext = totalPages ? page < totalPages : false;
@@ -225,9 +228,7 @@ export function AdminUsers({ onBack }: { onBack?: () => void }) {
         <UserRow
           key={user.id}
           user={user}
-          onUpdated={async () => {
-            await users.reload();
-          }}
+          onUpdated={() => reloadUsers.current(true)}
         />
       ))}
 
@@ -258,9 +259,10 @@ function UserRow({ user, onUpdated }: { user: AdminUser; onUpdated: () => Promis
   const { t } = useLanguage();
   const theme = useTheme();
   const styles = useStyles();
+  const confirm = useConfirm();
+  const { showUndo } = useUndoToast();
   const active = isFlagActive(user.activo);
   const [selectedRole, setSelectedRole] = useState<UserRole>(user.rol);
-  const [confirmKind, setConfirmKind] = useState<'toggle' | 'role' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
@@ -277,11 +279,38 @@ function UserRow({ user, onUpdated }: { user: AdminUser; onUpdated: () => Promis
     setError('');
     setSaved(false);
     try {
-      const payload = kind === 'toggle' ? { activo: !active } : { rol: selectedRole };
-      await updateUser(user.id, payload);
-      setConfirmKind(null);
+      const changingRole = kind === 'role';
+      const role = t(roleLabelKey(selectedRole));
+      const name = user.nombre;
+      const toggling = active ? 'confirmDeactivate' : 'confirmActivate';
+      const ok = await confirm({
+        title: t(changingRole ? 'admin.users.confirmRoleTitle' : `admin.users.${toggling}Title`),
+        message: changingRole
+          ? t('admin.users.confirmRole', { name, role })
+          : t(`admin.users.${toggling}`, { name }),
+        details: changingRole
+          ? [{ label: t('admin.users.detailRole'), before: t(roleLabelKey(user.rol)), after: role }]
+          : [{
+            label: t('admin.statusLabel'),
+            before: t(active ? 'admin.statusActive' : 'admin.statusInactive'),
+            after: t(active ? 'admin.statusInactive' : 'admin.statusActive'),
+          }],
+        confirmLabel: t('common.confirm'),
+        tone: !changingRole && active ? 'danger' : 'default',
+      });
+      if (!ok) return;
+      await updateUser(user.id, changingRole ? { rol: selectedRole } : { activo: !active });
       setSaved(true);
       await onUpdated();
+      if (!changingRole && active) {
+        showUndo({
+          message: t('admin.users.deactivatedUndo', { name }),
+          onUndo: async () => {
+            await updateUser(user.id, { activo: true });
+            await onUpdated();
+          },
+        });
+      }
     } catch (reason) {
       setError((reason as Error).message);
     } finally {
@@ -324,7 +353,6 @@ function UserRow({ user, onUpdated }: { user: AdminUser; onUpdated: () => Promis
         disabled={busy}
         onChange={(value) => {
           setSelectedRole(value);
-          setConfirmKind(null);
           setError('');
           setSaved(false);
         }}
@@ -334,59 +362,22 @@ function UserRow({ user, onUpdated }: { user: AdminUser; onUpdated: () => Promis
       {!!error && <Notice message={error} />}
       {saved && <Notice kind="success" message={t('admin.users.updated')} />}
 
-      {confirmKind ? (
-        <View style={{ gap: 10 }}>
-          <Notice
-            kind="info"
-            message={
-              confirmKind === 'role'
-                ? t('admin.users.confirmRole', { name: user.nombre, role: t(roleLabelKey(selectedRole)) })
-                : active
-                  ? t('admin.users.confirmDeactivate', { name: user.nombre })
-                  : t('admin.users.confirmActivate', { name: user.nombre })
-            }
-          />
-          <View style={styles.row}>
-            <Button
-              title={t('admin.confirmAction')}
-              busy={busy}
-              onPress={() => void applyChange(confirmKind)}
-              style={styles.grow}
-            />
-            <Button
-              title={t('common.cancel')}
-              secondary
-              disabled={busy}
-              onPress={() => setConfirmKind(null)}
-            />
-          </View>
-        </View>
-      ) : (
-        <View style={styles.row}>
-          <Button
-            title={t('admin.users.changeRole')}
-            secondary
-            disabled={busy || selectedRole === user.rol}
-            onPress={() => {
-              setError('');
-              setSaved(false);
-              setConfirmKind('role');
-            }}
-            style={styles.grow}
-          />
-          <Button
-            title={active ? t('admin.deactivate') : t('admin.activate')}
-            secondary
-            disabled={busy}
-            onPress={() => {
-              setError('');
-              setSaved(false);
-              setConfirmKind('toggle');
-            }}
-            style={styles.grow}
-          />
-        </View>
-      )}
+      <View style={styles.row}>
+        <Button
+          title={t('admin.users.changeRole')}
+          secondary
+          disabled={busy || selectedRole === user.rol}
+          onPress={() => void applyChange('role')}
+          style={styles.grow}
+        />
+        <Button
+          title={active ? t('admin.deactivate') : t('admin.activate')}
+          secondary
+          disabled={busy}
+          onPress={() => void applyChange('toggle')}
+          style={styles.grow}
+        />
+      </View>
     </View>
   );
 }

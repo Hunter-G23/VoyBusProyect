@@ -12,6 +12,7 @@ import './i18n/admin';
 import { useTheme } from './theme';
 import { Back, Button, Empty, Field, Notice, SkeletonRows, useStyles } from './ui';
 import { useResource } from './useResource';
+import { useConfirm, useUndoToast } from './confirm';
 
 function normalizeCode(value: string): string {
   return value.toUpperCase();
@@ -146,10 +147,11 @@ function VehicleRow({ vehicle, onUpdated }: { vehicle: AdminVehicle; onUpdated: 
   const { t } = useLanguage();
   const theme = useTheme();
   const styles = useStyles();
+  const confirm = useConfirm();
+  const { showUndo } = useUndoToast();
   const active = isFlagActive(vehicle.activo);
 
   const [editing, setEditing] = useState(false);
-  const [confirmToggle, setConfirmToggle] = useState(false);
   const [plate, setPlate] = useState(vehicle.patente);
   const [linkCode, setLinkCode] = useState(vehicle.codigo_vinculacion);
   const [busy, setBusy] = useState(false);
@@ -197,10 +199,30 @@ function VehicleRow({ vehicle, onUpdated }: { vehicle: AdminVehicle; onUpdated: 
     setError('');
     setSaved(false);
     try {
+      const ok = await confirm({
+        title: t(active ? 'admin.vehicles.confirmDeactivateTitle' : 'admin.vehicles.confirmActivateTitle'),
+        message: t(active ? 'admin.vehicles.confirmDeactivate' : 'admin.vehicles.confirmActivate', { plate: vehicle.patente }),
+        details: [{
+          label: t('admin.statusLabel'),
+          before: t(active ? 'admin.statusActive' : 'admin.statusInactive'),
+          after: t(active ? 'admin.statusInactive' : 'admin.statusActive'),
+        }],
+        confirmLabel: t('common.confirm'),
+        tone: active ? 'danger' : 'default',
+      });
+      if (!ok) return;
       await updateVehicle(vehicle.id, { activo: !active });
-      setConfirmToggle(false);
       setSaved(true);
       await onUpdated();
+      if (active) {
+        showUndo({
+          message: t('admin.vehicles.deactivatedUndo', { plate: vehicle.patente }),
+          onUndo: async () => {
+            await updateVehicle(vehicle.id, { activo: true });
+            await onUpdated();
+          },
+        });
+      }
     } catch (reason) {
       setError((reason as Error).message);
     } finally {
@@ -273,21 +295,6 @@ function VehicleRow({ vehicle, onUpdated }: { vehicle: AdminVehicle; onUpdated: 
             />
           </View>
         </View>
-      ) : confirmToggle ? (
-        <View style={{ gap: 10 }}>
-          <Notice
-            kind="info"
-            message={
-              active
-                ? t('admin.vehicles.confirmDeactivate', { plate: vehicle.patente })
-                : t('admin.vehicles.confirmActivate', { plate: vehicle.patente })
-            }
-          />
-          <View style={styles.row}>
-            <Button title={t('admin.confirmAction')} busy={busy} onPress={() => void toggleActive()} style={styles.grow} />
-            <Button title={t('common.cancel')} secondary disabled={busy} onPress={() => setConfirmToggle(false)} />
-          </View>
-        </View>
       ) : (
         <View style={styles.row}>
           <Button
@@ -305,11 +312,7 @@ function VehicleRow({ vehicle, onUpdated }: { vehicle: AdminVehicle; onUpdated: 
             title={active ? t('admin.deactivate') : t('admin.activate')}
             secondary
             disabled={busy}
-            onPress={() => {
-              setConfirmToggle(true);
-              setError('');
-              setSaved(false);
-            }}
+            onPress={() => void toggleActive()}
             style={styles.grow}
           />
         </View>
