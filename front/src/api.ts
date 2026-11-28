@@ -13,6 +13,13 @@ export class ApiError extends Error {
     super(message);
   }
 }
+export function requestErrorKey(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 0) return "auth.networkError";
+    if (error.status === 429) return "auth.rateLimit";
+  }
+  return "common.error";
+}
 let onSessionExpired: (() => void) | undefined;
 export function setSessionExpired(callback?: () => void) {
   onSessionExpired = callback;

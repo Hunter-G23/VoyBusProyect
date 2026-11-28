@@ -10,6 +10,19 @@ export type User = {
   tiene_foto?: boolean;
   notificaciones?: NotificationPreferences;
 };
+export type SignedInSession = { token: string; usuario: User };
+export type ReportType = 'error' | 'sugerencia' | 'otro';
+export type ReportStatus = 'nuevo' | 'revisado';
+export type Report = {
+  id: number;
+  usuario_id: number | null;
+  tipo: ReportType;
+  mensaje: string;
+  plataforma: string | null;
+  version_app: string | null;
+  creado_en: string;
+  estado: ReportStatus;
+};
 export type LineStatus = "activa" | "inactiva" | "temporal";
 export type NotificationType = "estado_linea_favorita" | "solicitud";
 export type NotificationPreferences = Record<NotificationType, boolean>;

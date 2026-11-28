@@ -16,6 +16,7 @@ import { Lines } from "./src/Lines";
 import { Favorites } from "./src/FavoritesScreen";
 import { GuestSettings, Profile, type ProfileSection } from "./src/Profile";
 import { AdminLines } from "./src/AdminLines";
+import { AdminReports } from "./src/AdminReports";
 import { VehicleMap } from "./src/VehicleMap";
 import { Trip } from "./src/Trip";
 import { Driver } from "./src/Driver";
@@ -37,8 +38,8 @@ export default function App() {
 }
 
 type Tab = "lines" | "map" | "favorites" | "trip";
-type Screen = "main" | "profile" | "admin" | "settings";
-type AuthNotice = "sessionExpired" | "googleLinked";
+type Screen = "main" | "profile" | "admin" | "reports" | "settings";
+type AuthNotice = "sessionExpired" | "googleLinked" | "accountDeleted";
 function SessionApp() {
   const [user, setUser] = useState<User | null>(null);
   const [tab, setTab] = useState<Tab>("lines");
@@ -79,6 +80,16 @@ function SessionApp() {
       setError((reason as Error).message);
     }
   }
+  async function accountDeleted() {
+    try {
+      await session.remove();
+      setError("");
+    } catch {
+      setError(t("common.storageError"));
+    } finally {
+      setUser(null); setAuth(false); setScreen("main"); setTab("lines"); setAuthNotice("accountDeleted");
+    }
+  }
   return <LanguageProvider user={user}><NotificationProvider user={user}>
     <View style={{ flex: 1 }}>
       <Animated.View style={{ flex: 1, opacity: appIn,
@@ -88,7 +99,7 @@ function SessionApp() {
           onAuthDone={(value, linked) => {
             setUser(value); setAuth(false); setScreen("main"); setError("");
             setAuthNotice(linked ? "googleLinked" : null);
-          }} logout={logout} />
+          }} logout={logout} accountDeleted={accountDeleted} />
       </Animated.View>
       {!launched && <Launch ready={!boot} onExit={reveal} onDone={() => setLaunched(true)} />}
     </View>
@@ -99,7 +110,7 @@ type ShellProps = {
   user: User | null; setUser: (user: User) => void; tab: Tab; setTab: (tab: Tab) => void;
   screen: Screen; setScreen: (screen: Screen) => void; auth: boolean; setAuth: (auth: boolean) => void;
   boot: boolean; error: string; authNotice: AuthNotice | null;
-  onAuthDone: (value: User, linked?: boolean) => void; logout: () => Promise<void>;
+  onAuthDone: (value: User, linked?: boolean) => void; logout: () => Promise<void>; accountDeleted: () => Promise<void>;
 };
 const DismissArea = Platform.OS === "web" ? View : Pressable;
 const dismissAreaProps = Platform.OS === "web" ? {} : { accessible: false, onPress: Keyboard.dismiss };
@@ -113,7 +124,7 @@ function dismissKeyboardOnTap(event: GestureResponderEvent) {
   }, 0);
 }
 
-function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, boot, error, authNotice, onAuthDone, logout }: ShellProps) {
+function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, boot, error, authNotice, onAuthDone, logout, accountDeleted }: ShellProps) {
   const theme = useTheme();
   const language = useLanguage();
   const { t } = language;
@@ -201,7 +212,9 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
   const notices = (!!error || !!preferenceError || !!notification || !!authNotice) ? (
     <View style={{ padding: 16, paddingBottom: 0, gap: 12 }}>
       {!!error && <Notice message={error} />}
-      {authNotice && <Notice kind="info" message={t(`auth.${authNotice}`)} />}
+      {authNotice && (authNotice === "accountDeleted"
+        ? <Notice kind="success" message={t("profile.accountDeleted")} />
+        : <Notice kind="info" message={t(`auth.${authNotice}`)} />)}
       {!!preferenceError && <Notice message={preferenceError} />}
       {notification && <View style={{ gap: 8 }}>
         <Notice kind="info" message={t("common.notification", notification)} />
@@ -268,10 +281,11 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
               <View collapsable={false} ref={scrollContent} style={{ flex: 1 }}>
               {notices}
               {boot ? <View style={styles.page}><Loading /></View> : auth ? <Auth onDone={onAuthDone} onBack={() => setAuth(false)} />
-                : screen === "profile" && user ? <Profile user={user} onUserChange={setUser} onLogout={logout}
+                : screen === "profile" && user ? <Profile user={user} onUserChange={setUser} onLogout={logout} onDeleted={accountDeleted}
                   section={profileSection} onSectionChange={selectProfileSection}
                   onBack={() => setScreen("main")} onFavorites={user.rol === "conductor" ? undefined : () => goTab("favorites")} />
-                : screen === "admin" && user?.rol === "administrador" ? <AdminLines onBack={() => setScreen("main")} />
+                : screen === "admin" && user?.rol === "administrador" ? <AdminLines onBack={() => setScreen("main")} onReports={() => setScreen("reports")} />
+                : screen === "reports" && user?.rol === "administrador" ? <AdminReports onBack={() => setScreen("admin")} />
                 : screen === "settings" && !user ? <GuestSettings onBack={() => setScreen("main")} onLogin={login} />
                 : user?.rol === "conductor" ? <Driver />
                 : <>
