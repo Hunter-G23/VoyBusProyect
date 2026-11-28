@@ -4,7 +4,7 @@ import { login } from './helpers';
 test('each profile option opens a separate screen and Back returns to the menu', async ({ page }) => {
   await page.goto('/'); await login(page);
   await page.getByRole('button', { name: /^Perfil:/ }).click();
-  const options = ['Editar perfil', 'Historial de viajes', 'Preferencias', 'Privacidad', 'Seguridad'];
+  const options = ['Editar perfil', 'Historial de viajes', 'Cuenta y acceso', 'Preferencias', 'Mapa y accesibilidad', 'Privacidad y datos', 'Ayuda y acerca de'];
   for (const title of options) {
     await page.getByRole('button', { name: title, exact: true }).click();
     const heading = page.getByRole('heading', { name: title, exact: true });
@@ -29,7 +29,7 @@ test('profile edits name and persists language/theme; wrong password keeps sessi
   await expect(page.getByText('Cambios guardados.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Volver', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Pasajero Perfil', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Seguridad', exact: true }).click();
+  await page.getByRole('button', { name: 'Cuenta y acceso', exact: true }).click();
   await page.getByLabel('Contraseña actual', { exact: true }).fill('incorrecta');
   await page.getByLabel('Nueva contraseña', { exact: true }).fill('VoyBusNueva2026!');
   await page.getByLabel('Confirmar nueva contraseña', { exact: true }).fill('VoyBusNueva2026!');
@@ -57,7 +57,7 @@ test('password change renews this session and closes another session', async ({ 
   await other.post('auth/login', { data: { correo: email, contrasena: oldPassword } });
   await page.goto('/'); await login(page, email, oldPassword);
   await page.getByRole('button', { name: /^Perfil:/ }).click();
-  await page.getByRole('button', { name: 'Seguridad', exact: true }).click();
+  await page.getByRole('button', { name: 'Cuenta y acceso', exact: true }).click();
   await page.getByLabel('Contraseña actual', { exact: true }).fill(oldPassword);
   await page.getByLabel('Nueva contraseña', { exact: true }).fill(newPassword);
   await page.getByLabel('Confirmar nueva contraseña', { exact: true }).fill(newPassword);
@@ -79,6 +79,7 @@ test('profile accepts a square photo and removes it', async ({ page }) => {
   expect((await upload).status()).toBe(200);
   await expect(page.getByText('Cambios guardados.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Quitar foto', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
   await expect.poll(async () => (await page.request.get('http://localhost:3001/api/auth/me/foto')).status()).toBe(404);
 });
 
@@ -93,4 +94,28 @@ test('visitors without an account can change theme and language from Settings', 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('radio', { name: 'Dark', exact: true })).toBeChecked();
   await expect(page.getByRole('button', { name: 'Sign in', exact: true }).first()).toBeVisible();
+});
+
+test('visitors can open accessibility settings and send a report from Help', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
+  await page.getByRole('button', { name: 'Mapa y accesibilidad', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Mapa y accesibilidad', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Volver', exact: true }).click();
+  await page.getByRole('button', { name: 'Ayuda y acerca de', exact: true }).click();
+  const question = page.getByRole('button', { name: '¿Las micros del mapa están en tiempo real?' });
+  await question.click();
+  await expect(question).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('radio', { name: 'Sugerencia', exact: true }).click();
+  const send = page.getByRole('button', { name: 'Enviar reporte', exact: true });
+  await page.getByLabel('Mensaje', { exact: true }).fill('Corto');
+  await expect(send).toBeDisabled();
+  const message = 'Agregar información de los recorridos.';
+  await page.getByLabel('Mensaje', { exact: true }).fill(message);
+  await page.route('**/api/reportes', async route => {
+    expect(route.request().postDataJSON()).toMatchObject({ tipo: 'sugerencia', mensaje: message });
+    await route.fulfill({ status: 201, json: { reporte: { id: 1 } } });
+  });
+  await send.click();
+  await expect(page.getByText('Recibimos tu reporte.', { exact: true })).toBeVisible();
 });

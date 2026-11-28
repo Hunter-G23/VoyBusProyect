@@ -3,21 +3,22 @@ import { Animated, Text, View } from 'react-native';
 import type { Line, LineStatus } from './types';
 import { apiJson } from './api';
 import { useResource } from './useResource';
-import { Back, Button, Empty, LinePlate, SkeletonRows, Notice, Segmented, useStyles } from './ui';
+import { Back, Button, Empty, LinePlate, MenuRow, SkeletonRows, Notice, Segmented, useStyles } from './ui';
 import { useLanguage } from './i18n';
 import { useFadeSlideEntrance, useListEntrance, ScrollReveal } from './motion';
 import './i18n/admin';
 type StateChoice = LineStatus | 'auto';
 type StateEvent = { linea_id: number; admin_nombre: string; fecha: string };
 const stateChoices: StateChoice[] = ['auto', 'activa', 'inactiva', 'temporal'];
-export type AdminLinesProps = { onBack: () => void };
-export function AdminLines({ onBack }: AdminLinesProps) {
+export type AdminLinesProps = { onBack: () => void; onReports: () => void };
+export function AdminLines({ onBack, onReports }: AdminLinesProps) {
   const { t } = useLanguage(); const styles = useStyles();
   const lines = useResource<{ lineas: Line[] }>('/red/lineas?todas=1');
   const events = useResource<{ eventos: StateEvent[] }>('/admin/lineas/eventos');
   const entrance = useListEntrance('admin-lines', lines.data?.lineas.length ?? 0, !lines.loading);
   return <View style={styles.page}>
     <Back onPress={onBack} /><Text accessibilityRole="header" style={styles.title}>{t('admin.title')}</Text><Text style={styles.subtitle}>{t('admin.intro')}</Text>
+    <MenuRow icon="flag-outline" title={t('admin.reports')} onPress={onReports} />
     {lines.loading && !lines.data && !lines.error && <SkeletonRows count={5} />}
     {!!lines.error && <Notice message={lines.error} stale={!!lines.data} retry={lines.reload} />}
     {!!events.error && <Notice message={events.error} stale={!!events.data} retry={events.reload} />}
