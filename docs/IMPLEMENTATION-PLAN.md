@@ -80,3 +80,9 @@ Reglas para todos los pasos:
 
 - Al cerrar cada fase se puede ofrecer una revisión independiente del diff; nunca es automática.
 - Antes de unir a `main` en P03 y al final de la Fase 3 conviene revisar seguridad: permisos por rol, transacciones y respuestas sin datos sensibles.
+
+## 06 · Siguiente iteración (pedido del usuario, 2026-11-28)
+
+- [ ] **P20** Carga inicial del mapa: sigue viéndose rota en Expo Go (iPhone). Diagnosticar en dispositivo y rehacer el paso esqueleto → mapa (front/src/MapLoading.tsx, MapCanvas.tsx, MapCanvas.web.tsx) · Modelo: Codex `cx-astra` (GPT-6.2 Astra · high) o Antigravity `gemini-4-carbon-high` · Encargo listo: `.orquestar/tareas/mapa-loading-v2.prompt.md` · Aceptación: sin parpadeos ni saltos en claro/oscuro, fundido continuo, `e2e/map.spec.ts` en verde y captura en iPhone aprobada por el usuario
+- [ ] **P21** «Continuar con Google» muestra el logo G solo al pulsarlo: debe verse siempre (front/src/Auth.tsx, assets/google-g.png) · Aceptación: logo visible en reposo, claro y oscuro
+- [ ] **P22** Ayuda y acerca de sin animaciones en sus botones (FAQ, enviar reporte, enlaces): aplicar el sistema de docs/designs/premium-motion.md (front/src/ProfileHelp.tsx) · Aceptación: mismas animaciones de press/entrada que el resto, respetando reducir movimiento
