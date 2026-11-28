@@ -327,9 +327,14 @@ test("RF06 orden propio por recorrido, ocurrencias y coordenadas", async () => {
   );
 });
 test("RF06 admite una segunda ocurrencia sin posiciones duplicadas ni coordenadas inválidas", () => {
-  db.prepare("INSERT INTO recorrido_paradero VALUES(90,1,1,4)").run();
+  db.prepare(
+    "INSERT INTO recorrido_paradero(id,recorrido_id,paradero_id,posicion) VALUES(90,1,1,4)",
+  ).run();
   assert.throws(
-    () => db.exec("INSERT INTO recorrido_paradero VALUES(91,1,2,4)"),
+    () =>
+      db.exec(
+        "INSERT INTO recorrido_paradero(id,recorrido_id,paradero_id,posicion) VALUES(91,1,2,4)",
+      ),
     /UNIQUE/,
   );
   assert.throws(

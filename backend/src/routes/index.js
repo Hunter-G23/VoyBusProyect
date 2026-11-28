@@ -62,6 +62,38 @@ function routes(controller, repo, config) {
     requireRole("administrador"),
     controller.lineEvents,
   );
+  router.get("/admin/usuarios", auth, admin, controller.adminUsers);
+  router.post("/admin/conductores", auth, admin, controller.adminCreateDriver);
+  router.patch("/admin/usuarios/:id", auth, admin, controller.adminUpdateUser);
+  router.get("/admin/vehiculos", auth, admin, controller.adminVehicles);
+  router.post("/admin/vehiculos", auth, admin, controller.adminSaveVehicle);
+  router.patch(
+    "/admin/vehiculos/:id",
+    auth,
+    admin,
+    controller.adminSaveVehicle,
+  );
+  router.get("/admin/lineas", auth, admin, controller.adminLines);
+  router.post("/admin/lineas", auth, admin, controller.adminSaveLine);
+  router.patch("/admin/lineas/:id", auth, admin, controller.adminSaveLine);
+  router.get("/admin/recorridos", auth, admin, controller.adminRoutes);
+  router.post("/admin/recorridos", auth, admin, controller.adminSaveRoute);
+  router.patch("/admin/recorridos/:id", auth, admin, controller.adminSaveRoute);
+  router.get("/admin/paraderos", auth, admin, controller.adminStops);
+  router.post("/admin/paraderos", auth, admin, controller.adminSaveStop);
+  router.patch("/admin/paraderos/:id", auth, admin, controller.adminSaveStop);
+  router.get(
+    "/admin/recorridos/:id/paraderos",
+    auth,
+    admin,
+    controller.adminRouteStops,
+  );
+  router.put(
+    "/admin/recorridos/:id/paraderos",
+    auth,
+    admin,
+    controller.adminReplaceRouteStops,
+  );
   router.get("/red/lineas", controller.lines);
   router.get("/red/lineas/:id/recorridos", controller.routes);
   router.get("/red/recorridos/:id/paraderos", controller.stops);

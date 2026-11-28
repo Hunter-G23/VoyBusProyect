@@ -162,6 +162,47 @@ function controllers(services, config) {
       }),
     lineEvents: (req, res) =>
       res.json({ eventos: services.admin.events(req.query.linea_id) }),
+    adminUsers: (req, res) => res.json(services.admin.users(req.query)),
+    adminCreateDriver: asyncAction(async (req, res) => {
+      const usuario = await services.admin.createDriver(req.user.id, req.body);
+      res.status(201).json({ usuario });
+    }),
+    adminUpdateUser: (req, res) =>
+      res.json({
+        usuario: services.admin.updateUser(
+          req.user.id,
+          req.params.id,
+          req.body,
+        ),
+      }),
+    adminVehicles: (req, res) =>
+      res.json({ vehiculos: services.admin.vehicles() }),
+    adminSaveVehicle: (req, res) =>
+      res.status(req.params.id ? 200 : 201).json({
+        vehiculo: services.admin.saveVehicle(req.body, req.params.id),
+      }),
+    adminLines: (req, res) => res.json({ lineas: services.admin.lines() }),
+    adminSaveLine: (req, res) =>
+      res.status(req.params.id ? 200 : 201).json({
+        linea: services.admin.saveLine(req.body, req.params.id),
+      }),
+    adminRoutes: (req, res) =>
+      res.json({ recorridos: services.admin.routes(req.query.linea_id) }),
+    adminSaveRoute: (req, res) =>
+      res.status(req.params.id ? 200 : 201).json({
+        recorrido: services.admin.saveRoute(req.body, req.params.id),
+      }),
+    adminStops: (req, res) => res.json({ paraderos: services.admin.stops() }),
+    adminSaveStop: (req, res) =>
+      res.status(req.params.id ? 200 : 201).json({
+        paradero: services.admin.saveStop(req.body, req.params.id),
+      }),
+    adminRouteStops: (req, res) =>
+      res.json({ paraderos: services.admin.routeStops(req.params.id) }),
+    adminReplaceRouteStops: (req, res) =>
+      res.json({
+        paraderos: services.admin.replaceRouteStops(req.params.id, req.body),
+      }),
     lines: (req, res) =>
       res.json({ lineas: services.red.lines(req.query.todas === "1") }),
     routes: (req, res) => res.json(services.red.routes(req.params.id)),

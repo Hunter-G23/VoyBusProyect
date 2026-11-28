@@ -523,4 +523,11 @@ function authService(db, repo, config, verifyGoogle = verifyGoogleIdToken) {
     },
   };
 }
-module.exports = { authService };
+module.exports = {
+  authService,
+  normalizeEmail,
+  isValidEmail,
+  validateName,
+  validatePassword,
+  check,
+};

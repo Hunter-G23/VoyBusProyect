@@ -48,7 +48,7 @@ function readNetwork(db) {
   const routeStops = new Map();
   for (const { recorrido_id, ...stop } of db
     .prepare(
-      "SELECT recorrido_id,paradero_id,posicion FROM recorrido_paradero ORDER BY recorrido_id,posicion",
+      "SELECT recorrido_id,paradero_id,posicion FROM recorrido_paradero WHERE vigente=1 ORDER BY recorrido_id,posicion",
     )
     .all()) {
     if (!stops.has(stop.paradero_id)) continue;
@@ -159,6 +159,9 @@ function mapTrafficService(db, repo, config) {
 
   return {
     vehicles,
+    invalidateNetwork() {
+      network = undefined;
+    },
     nextStop(vehicle, date) {
       if (!hasMapPosition(vehicle)) return undefined;
       const route = getNetwork().routes.get(vehicle.recorrido_id);

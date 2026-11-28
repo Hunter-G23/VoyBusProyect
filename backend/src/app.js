@@ -24,7 +24,7 @@ function createApp(db, config, now = () => new Date(), verifyGoogle) {
     viaje: viajeService(db, repo, now),
     conductor: conductorService(db, now),
     favoritos: favoritosService(db, visible),
-    admin: adminService(db, visible),
+    admin: adminService(db, visible, traffic.invalidateNetwork),
     reportes: reportesService(db),
   };
   const controller = controllers(services, config);

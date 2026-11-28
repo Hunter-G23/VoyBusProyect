@@ -24,7 +24,7 @@ function repository(db) {
       db
         .prepare(
           `SELECT p.latitud,p.longitud FROM recorrido_paradero rp
-      JOIN paradero p ON p.id=rp.paradero_id WHERE rp.recorrido_id=? ORDER BY rp.posicion`,
+      JOIN paradero p ON p.id=rp.paradero_id WHERE rp.recorrido_id=? AND rp.vigente=1 ORDER BY rp.posicion`,
         )
         .all(recorridoId),
     addPosition: (servicioId, latitud, longitud, medidaEn, origen = "gps") =>

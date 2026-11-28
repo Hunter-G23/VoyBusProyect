@@ -25,7 +25,7 @@ function fixtures(db) {
     INSERT INTO paradero VALUES
     (1,'TP01','Inicio',-23.65,-70.40,1),(2,'TP02','Centro',-23.64,-70.39,1),
     (3,'TP03','Terminal',-23.63,-70.38,1),(4,'TP04','Retorno',-23.64,-70.41,1);
-    INSERT INTO recorrido_paradero VALUES
+    INSERT INTO recorrido_paradero(id,recorrido_id,paradero_id,posicion) VALUES
     (1,1,1,1),(2,1,2,2),(3,1,3,3),(4,2,3,1),(5,2,4,2),(6,2,1,3),(7,3,4,1),(8,3,2,2);
     INSERT INTO vehiculo VALUES
     (1,'TEST01','TEST01',1),(2,'TEST02','TEST02',1),(3,'TEST03','TEST03',0),(4,'TEST04','TEST04',1);

@@ -8,6 +8,11 @@ CREATE TABLE IF NOT EXISTS usuario (
  telefono TEXT UNIQUE, google_sub TEXT UNIQUE,
  google_auto_link INTEGER NOT NULL DEFAULT 1 CHECK(google_auto_link IN (0,1))
 );
+CREATE TABLE IF NOT EXISTS usuario_admin_evento (
+ id INTEGER PRIMARY KEY, usuario_id INTEGER NOT NULL, admin_id INTEGER NOT NULL,
+ accion TEXT NOT NULL CHECK(accion IN ('creacion','actualizacion')),
+ anterior TEXT, nuevo TEXT NOT NULL, fecha TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS linea (
  id INTEGER PRIMARY KEY, codigo TEXT NOT NULL UNIQUE, nombre TEXT NOT NULL, activa INTEGER NOT NULL DEFAULT 1 CHECK(activa IN (0,1)),
  color TEXT, color_texto TEXT, electrica INTEGER NOT NULL DEFAULT 0 CHECK(electrica IN (0,1)),
@@ -26,7 +31,8 @@ CREATE TABLE IF NOT EXISTS paradero (
 );
 CREATE TABLE IF NOT EXISTS recorrido_paradero (
  id INTEGER PRIMARY KEY, recorrido_id INTEGER NOT NULL REFERENCES recorrido(id),
- paradero_id INTEGER NOT NULL REFERENCES paradero(id), posicion INTEGER NOT NULL CHECK(posicion > 0), UNIQUE(recorrido_id,posicion)
+ paradero_id INTEGER NOT NULL REFERENCES paradero(id), posicion INTEGER NOT NULL CHECK(posicion > 0),
+ vigente INTEGER NOT NULL DEFAULT 1 CHECK(vigente IN (0,1))
 );
 CREATE TABLE IF NOT EXISTS vehiculo (
  id INTEGER PRIMARY KEY, patente TEXT NOT NULL UNIQUE, codigo_vinculacion TEXT NOT NULL UNIQUE,

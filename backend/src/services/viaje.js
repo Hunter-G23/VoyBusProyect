@@ -225,7 +225,7 @@ function viajeService(db, repo, now = () => new Date()) {
           fail(409, "SERVICIO_FINALIZADO", "El servicio ya finalizó.");
         const stop = db
           .prepare(
-            "SELECT rp.* FROM recorrido_paradero rp JOIN paradero p ON p.id=rp.paradero_id WHERE rp.id=? AND p.activo=1",
+            "SELECT rp.* FROM recorrido_paradero rp JOIN paradero p ON p.id=rp.paradero_id WHERE rp.id=? AND rp.vigente=1 AND p.activo=1",
           )
           .get(destino);
         if (
@@ -388,7 +388,7 @@ function viajeService(db, repo, now = () => new Date()) {
           !db
             .prepare(
               `SELECT 1 FROM recorrido_paradero rp JOIN recorrido r ON r.id=rp.recorrido_id
-           WHERE rp.paradero_id=? AND r.linea_id=? AND r.activo=1`,
+           WHERE rp.paradero_id=? AND rp.vigente=1 AND r.linea_id=? AND r.activo=1`,
             )
             .get(paraderoId, lineaId)
         )

@@ -91,7 +91,8 @@ function redService(db, traffic, visibleLines, config, now) {
         paraderos: db
           .prepare(
             `SELECT rp.id,rp.paradero_id,rp.posicion,p.codigo,p.nombre,p.latitud,p.longitud
-        FROM recorrido_paradero rp JOIN paradero p ON p.id=rp.paradero_id WHERE rp.recorrido_id=? ORDER BY rp.posicion`,
+        FROM recorrido_paradero rp JOIN paradero p ON p.id=rp.paradero_id
+        WHERE rp.recorrido_id=? AND rp.vigente=1 AND p.activo=1 ORDER BY rp.posicion`,
           )
           .all(id),
       };

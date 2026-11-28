@@ -128,7 +128,7 @@ function conductorService(db, now = () => new Date()) {
         db.prepare(
           `UPDATE aviso_espera AS a SET estado='expirado' WHERE a.estado='activo'
            AND EXISTS(SELECT 1 FROM recorrido_paradero rp JOIN recorrido r ON r.id=rp.recorrido_id
-             WHERE r.id=? AND rp.paradero_id=a.paradero_id AND rp.posicion>=?
+             WHERE r.id=? AND rp.vigente=1 AND rp.paradero_id=a.paradero_id AND rp.posicion>=?
                AND (a.linea_id IS NULL OR a.linea_id=r.linea_id))`,
         ).run(active.recorrido_id, active.ultima_posicion);
         const servicio = db
@@ -160,7 +160,7 @@ function conductorService(db, now = () => new Date()) {
         db.prepare(
           `UPDATE aviso_espera AS a SET estado='atendido' WHERE a.estado='activo'
            AND EXISTS(SELECT 1 FROM recorrido_paradero rp JOIN recorrido r ON r.id=rp.recorrido_id
-             WHERE r.id=? AND rp.paradero_id=a.paradero_id AND rp.posicion>=? AND rp.posicion<?
+             WHERE r.id=? AND rp.vigente=1 AND rp.paradero_id=a.paradero_id AND rp.posicion>=? AND rp.posicion<?
                AND (a.linea_id IS NULL OR a.linea_id=r.linea_id))`,
         ).run(active.recorrido_id, active.ultima_posicion, posicion);
         const servicio = db
@@ -255,7 +255,7 @@ function conductorService(db, now = () => new Date()) {
            MIN(rp.posicion) AS posicion,p.codigo AS paradero_codigo,p.nombre AS paradero
          FROM aviso_espera a JOIN recorrido_paradero rp ON rp.paradero_id=a.paradero_id
          JOIN recorrido r ON r.id=rp.recorrido_id JOIN paradero p ON p.id=a.paradero_id
-         WHERE a.estado='activo' AND r.id=? AND rp.posicion>? AND (a.linea_id IS NULL OR a.linea_id=r.linea_id)
+         WHERE a.estado='activo' AND r.id=? AND rp.vigente=1 AND rp.posicion>? AND (a.linea_id IS NULL OR a.linea_id=r.linea_id)
          GROUP BY a.id ORDER BY posicion,a.creado_en,a.id`,
         )
         .all(servicio.recorrido_id, servicio.ultima_posicion);

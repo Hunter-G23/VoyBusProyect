@@ -41,13 +41,13 @@ function migrateSchema(db) {
     const userTable = db
       .prepare("SELECT sql FROM sqlite_schema WHERE name='usuario'")
       .get();
-    if (
+    const rebuildUser =
       columns.get("correo").notnull ||
       columns.get("password_hash").notnull ||
       !columns.has("telefono") ||
       !columns.has("google_sub") ||
-      !/\bAUTOINCREMENT\b/i.test(userTable.sql)
-    ) {
+      !/\bAUTOINCREMENT\b/i.test(userTable.sql);
+    if (rebuildUser) {
       const userSchema = schema
         .match(/CREATE TABLE IF NOT EXISTS usuario \([^;]+;/)[0]
         .replace("IF NOT EXISTS usuario", "usuario_nuevo");
@@ -61,10 +61,6 @@ function migrateSchema(db) {
         FROM usuario;
         DROP TABLE usuario;
         ALTER TABLE usuario_nuevo RENAME TO usuario;`);
-      if (db.prepare("PRAGMA foreign_key_check").get())
-        throw new Error(
-          "La migración de usuario encontró referencias inválidas.",
-        );
     }
     add(
       "usuario",
@@ -114,6 +110,32 @@ function migrateSchema(db) {
       "variante",
       "INTEGER NOT NULL DEFAULT 0 CHECK(variante IN (0,1))",
     );
+    const occurrences = db
+      .prepare("PRAGMA table_info(recorrido_paradero)")
+      .all();
+    const rebuildOccurrences = !occurrences.some(
+      (column) => column.name === "vigente",
+    );
+    if (rebuildOccurrences) {
+      const occurrenceSchema = schema
+        .match(/CREATE TABLE IF NOT EXISTS recorrido_paradero \([^;]+;/)[0]
+        .replace(
+          "IF NOT EXISTS recorrido_paradero",
+          "recorrido_paradero_nuevo",
+        );
+      db.exec(`${occurrenceSchema}
+        INSERT INTO recorrido_paradero_nuevo(id,recorrido_id,paradero_id,posicion)
+        SELECT id,recorrido_id,paradero_id,posicion FROM recorrido_paradero;
+        DROP TABLE recorrido_paradero;
+        ALTER TABLE recorrido_paradero_nuevo RENAME TO recorrido_paradero;`);
+    }
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS recorrido_paradero_posicion_vigente
+      ON recorrido_paradero(recorrido_id,posicion) WHERE vigente=1`);
+    if (
+      (rebuildUser || rebuildOccurrences) &&
+      db.prepare("PRAGMA foreign_key_check").get()
+    )
+      throw new Error("La migración encontró referencias inválidas.");
     // Before RF07 all persisted positions were produced by the simulator.
     if (
       add(
