@@ -129,6 +129,13 @@ test("map shows compact buses with their line colors, electric badge, and select
   await page.keyboard.press("Enter");
   await expect(conventional).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("BUS102 · Línea 102", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Sin señal · hace \d+ min$/)).toBeVisible();
+  await expect(page.getByText(/Medición:|próxima parada disponible/)).toHaveCount(0);
+  const mapInfo = page.getByRole("button", { name: "Información del mapa" });
+  await expect(page.getByText("Demo · posiciones simuladas", { exact: true })).toHaveCount(0);
+  await mapInfo.click();
+  await expect(page.getByText("Demo · posiciones simuladas", { exact: true })).toBeVisible();
+  await mapInfo.click();
   await page.screenshot({ path: info.outputPath("mapa-claro-375x812.png"), animations: "disabled" });
 
   await Promise.all([
@@ -200,6 +207,7 @@ test("map filters by future service ID and draws only the selected vehicle route
   await page.getByRole("searchbox", { name: "Nombre o código del paradero" }).fill("estacion");
   await page.getByRole("button", { name: "Seleccionar Estación Puerto, P091" }).click();
   await expect(page.getByRole("heading", { name: stop.nombre })).toBeVisible();
+  await expect(page.getByText(/^Líneas que pasan por aquí/)).toHaveCount(0);
   await expect(map).toHaveAttribute("data-map-focused-stop", String(stop.id));
   await expect(map).not.toHaveAttribute("data-map-route-id", /\d/);
   await expect(markers).toHaveCount(1);
@@ -212,7 +220,10 @@ test("map filters by future service ID and draws only the selected vehicle route
   await expect(map).toHaveAttribute("data-map-route-id", String(outbound.id));
   await expect(markers).toHaveCount(1);
   await expect(markers.first()).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("Paradero de referencia · Estación Puerto", { exact: true })).toBeVisible();
+  await expect(page.getByText("En vivo", { exact: true })).toBeVisible();
+  await expect(page.getByText(stop.nombre, { exact: true })).toBeVisible();
+  await expect(page.getByText("2 min simulados", { exact: true })).toBeVisible();
+  await expect(page.getByText("Puerto → Terminal", { exact: true })).toHaveCount(0);
   // A selected bus shows only itself and its route: no line filter.
   await expect(page.getByRole("radiogroup", { name: "Filtrar por línea" })).toHaveCount(0);
 
@@ -225,7 +236,7 @@ test("map filters by future service ID and draws only the selected vehicle route
   await expect(map).not.toHaveAttribute("data-map-route-id", /\d/);
   await page.getByRole("button", { name: "Seleccionar BUS-VUELTA, línea 102" }).click();
   await expect(map).toHaveAttribute("data-map-route-id", String(inbound.id));
-  await expect(page.getByText("Paradero de referencia · Terminal Norte", { exact: true })).toBeVisible();
+  await expect(page.getByText(nextStop.nombre, { exact: true })).toBeVisible();
   await expect(page.getByText("4 min aprox.", { exact: true })).toBeVisible();
 });
 

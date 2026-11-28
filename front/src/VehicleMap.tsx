@@ -8,7 +8,7 @@ import type { VehiclesResponse } from './types';
 import { useResource } from './useResource';
 import { Button, Icon, Notice, SkeletonRows, useStyles } from './ui';
 import { useTheme } from './theme';
-import { useLanguage, type Translate } from './i18n';
+import { useLanguage } from './i18n';
 import { focusRing, motion, ScalePressable, useFadeSlideEntrance, useListEntrance, useNativeDriver, useReducedMotion, type PressState } from './motion';
 import { isMappablePosition } from './mapMarker';
 import { useUserLocation } from './useUserLocation';
@@ -25,13 +25,6 @@ const snaps: Sheet[] = ['collapsed', 'half', 'full'];
 const inAntofagasta = ({ latitud, longitud }: UserLocation) =>
   latitud > -23.9 && latitud < -23.3 && longitud > -70.6 && longitud < -70.2;
 
-function formatTime(iso: string, language: string, t: Translate) {
-  const date = new Date(iso);
-  return Number.isFinite(date.getTime())
-    ? date.toLocaleTimeString(language === 'es' ? 'es-CL' : 'en-GB')
-    : t('map.invalid');
-}
-
 function searchable(text: string) {
   return text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 }
@@ -40,7 +33,7 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
   const styles = useStyles();
   const theme = useTheme();
   const reduced = useReducedMotion();
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   const window = useWindowDimensions();
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const resource = useResource<VehiclesResponse>('/red/vehiculos', true);
@@ -60,6 +53,7 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
   const cameraId = useRef(0);
   const userLocation = useUserLocation();
   const [outside, setOutside] = useState(false);
+  const [showMapInfo, setShowMapInfo] = useState(false);
 
   // ---- Sheet geometry (portrait): the sheet sits over the map and only moves with translateY.
   const viewWidth = viewport.width || window.width;
@@ -174,6 +168,8 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
   const lineFilter = rawLineFilter && filterLines.some((line) => line.codigo === rawLineFilter) ? rawLineFilter : null;
   const upcoming = (arrivalData?.llegadas.filter((item) => item.segundos > 0) ?? [])
     .filter((item) => selection.mode === 'vehicle' ? item.servicio_id === selection.vehicleId : !lineFilter || item.linea === lineFilter);
+  const selectedArrival = selected ? upcoming[0] : undefined;
+  const hasSimulation = resource.data?.fuente === 'simulacion' || vehicles.some((vehicle) => vehicle.simulado);
   const upcomingIds = new Set(upcoming.map((item) => item.servicio_id));
   const lineVehicles = lineFilter ? vehicles.filter((item) => item.linea === lineFilter) : vehicles;
   // A selected bus is shown alone with its route; otherwise the stop and line filters apply.
@@ -258,6 +254,21 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
   const compactHeading = [styles.section, { fontSize: 18, lineHeight: 24 }];
   const status = (position: VehiclesResponse['vehiculos'][number]['posicion']) =>
     t(!position ? 'map.missing' : position.desactualizada ? 'map.stale' : 'map.fresh');
+  const position = selected?.posicion;
+  const live = !!position && !position.desactualizada;
+  const measuredAt = position ? Date.parse(position.medida_en) : NaN;
+  const signalLabel = live ? t('map.live') : Number.isFinite(measuredAt)
+    ? t('map.noSignalSince', { count: Math.max(1, Math.floor((Date.now() - measuredAt) / 60_000)) })
+    : t('map.noSignal');
+  const signalInk = live ? theme.activeInk : theme.temporaryInk;
+  const statusChip = {
+    flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8,
+    paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, maxWidth: '100%' as const,
+  };
+  const stopRow = {
+    flexDirection: 'row' as const, alignItems: 'center' as const,
+    gap: 8, padding: 12, borderRadius: 12, backgroundColor: theme.surface,
+  };
   const towards = (routeId: number, fallback: string) => {
     const destination = routeOf(routeId)?.destino;
     return destination ? t('map.towards', { destination }) : t('map.direction', { direction: fallback });
@@ -277,7 +288,7 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
     : userLocation.status === 'denied' ? t('map.locationDenied')
     : userLocation.status === 'unavailable' ? t('map.locationUnavailable')
     : userLocation.status === 'insecure' ? t('map.locationInsecure') : '';
-  const pad = isNarrow ? 10 : 16;
+  const pad = isNarrow ? 8 : 16;
 
   const title = selection.mode === 'vehicle'
     ? (selected ? t('map.vehicle', { vehicle: selected.vehiculo, line: selected.linea }) : t('map.unavailableVehicle'))
@@ -294,7 +305,7 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
 
   const header = (
     <View onLayout={(event) => setHeaderHeight(Math.round(event.nativeEvent.layout.height))}
-      {...(isLandscapeCompact ? {} : drag.panHandlers)} style={{ paddingHorizontal: pad, paddingBottom: 10, gap: 8,
+      {...(isLandscapeCompact ? {} : drag.panHandlers)} style={{ paddingHorizontal: pad, paddingBottom: 12, gap: 8,
         // Dragging the sheet with a mouse should not select its text on web.
         ...(Platform.OS === 'web' ? { userSelect: 'none' } as object : {}) }}>
       <ScalePressable accessibilityRole="button"
@@ -341,7 +352,7 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
             backgroundColor: selected?.color ?? theme.edge }} />}
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text accessibilityRole="header" style={compactHeading} numberOfLines={2}>{title}</Text>
-            {!!subtitle && <Text style={styles.small} numberOfLines={2}>{subtitle}</Text>}
+            {!!subtitle && <Text style={styles.subtitle} numberOfLines={2}>{subtitle}</Text>}
           </View>
           {selection.mode !== 'all' && (
             <ScalePressable accessibilityRole="button" accessibilityLabel={closeLabel} onPress={clearSelection}
@@ -362,12 +373,12 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
   const body = (
     <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ paddingHorizontal: pad, paddingBottom: 16 }}>
-      <Animated.View style={[{ gap: 10 }, contextEntrance]}>
+      <Animated.View style={[{ gap: 12 }, contextEntrance]}>
       {searching ? (
         <>
           {!metadata.data && !metadata.error && <SkeletonRows count={4} />}
           {metadata.data && !matchingStops.length && (
-            <Text accessibilityLiveRegion="polite" style={styles.small}>{t('map.noStops')}</Text>
+            <Text accessibilityLiveRegion="polite" style={styles.body}>{t('map.noStops')}</Text>
           )}
           <View accessibilityRole="list" style={styles.list}>
             {matchingStops.slice(0, 8).map((stop) => (
@@ -389,8 +400,8 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
       ) : (
         <>
           {!selected && filterLines.length > 1 && (
-            <View style={{ gap: 6 }}>
-              <Text style={styles.small}>{t('map.lineFilter')}</Text>
+            <View style={{ gap: 8 }}>
+              <Text style={styles.label}>{t('map.lineFilter')}</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="radiogroup"
                 accessibilityLabel={t('map.lineFilter')} contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
                 {[null, ...filterLines].map((line) => {
@@ -403,7 +414,7 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
                       accessibilityState={{ checked: active }}
                       onPress={() => setLineFilter(code)}
                       style={(state: PressState) => [...chipStyle(active)(state), line ? {
-                        borderColor: color, flexDirection: 'row' as const, gap: 6,
+                        borderColor: color, flexDirection: 'row' as const, gap: 8,
                         backgroundColor: active ? color : state.pressed ? theme.surface : theme.paper,
                       } : {}]}>
                       {line && !active && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />}
@@ -421,42 +432,46 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
           {!!metadata.error && <Notice message={t('map.metadataError')} retry={metadata.reload} />}
           {show129 && <Notice kind="info" message={t('map.detour129')} />}
 
-          {selection.mode === 'vehicle' && selected && (
-            <Animated.View style={[{ gap: 4 }, cardEntrance]}>
-              {selectedRoute && <Text style={styles.small}>{t('map.route', { from: selectedRoute.origen, to: selectedRoute.destino })}</Text>}
-              <Text style={styles.small}>
-                {status(selected.posicion)}
-                {selected.posicion ? ` · ${t('map.measured', { time: formatTime(selected.posicion.medida_en, language, t) })}` : ''}
-              </Text>
+          {selected ? (
+            <Animated.View style={[{ gap: 12 }, cardEntrance]}>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 {!!selected.electrica && (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4,
-                    backgroundColor: theme.signal, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 }}>
-                    <Icon name="flash" size={14} color={theme.signalInk} />
-                    <Text style={[styles.small, { color: theme.signalInk }]}>{t('map.electric')}</Text>
+                  <View style={[statusChip, { backgroundColor: theme.signal }]}>
+                    <Icon name="flash" size={16} color={theme.signalInk} />
+                    <Text style={[styles.label, { color: theme.signalInk, flexShrink: 1 }]}>{t('map.electricChip')}</Text>
                   </View>
                 )}
-                {(selected.simulado ?? resource.data?.fuente === 'simulacion') && (
-                  <Text style={styles.small}>{t('map.simulated')}</Text>
-                )}
+                <View style={[statusChip, { backgroundColor: live ? theme.activeSurface : theme.temporarySurface }]}>
+                  {live && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: signalInk }} />}
+                  <Text style={[styles.label, { color: signalInk, flexShrink: 1 }]}>{signalLabel}</Text>
+                </View>
               </View>
+              {arrivalStop && (
+                <View style={stopRow}>
+                  <Icon name="location-outline" size={20} color={theme.action} />
+                  <Text style={[styles.label, styles.grow]} accessibilityLabel={t('map.referenceStop', { stop: arrivalStop.nombre })}>
+                    {arrivalStop.nombre}
+                  </Text>
+                  {selectedArrival && (
+                    <Minutes text={t(selectedArrival.origen === 'simulacion' ? 'map.simulatedMinutes' : 'map.approximateMinutes', { count: selectedArrival.minutos })} />
+                  )}
+                </View>
+              )}
+              {arrivalStopId !== undefined && !!arrivals.error && (
+                <Notice message={t('map.arrivalsError')} stale={!!arrivalData} retry={arrivals.reload} />
+              )}
             </Animated.View>
-          )}
-
-          {arrivalStopId !== undefined ? (
+          ) : arrivalStopId !== undefined ? (
             <>
-              {selection.mode === 'vehicle' && arrivalStop && (
-                <Text style={styles.label}>{t('map.referenceStop', { stop: arrivalStop.nombre })}</Text>
-              )}
-              {!!arrivalStop?.lineas.length && (
-                <Text style={styles.small}>
-                  {t('map.served', { lines: arrivalStop.lineas.map((line) => line.codigo).join(', ') })}
-                </Text>
-              )}
               <Text accessibilityRole="header" style={compactHeading}>{t('map.upcoming')}</Text>
               {!arrivalData && !arrivals.error && <SkeletonRows count={3} />}
               {!!arrivals.error && <Notice message={t('map.arrivalsError')} stale={!!arrivalData} retry={arrivals.reload} />}
-              {arrivalData && !upcoming.length && <Text style={styles.small}>{t('map.noArrivals')}</Text>}
+              {arrivalData && !upcoming.length && (
+                <View style={stopRow}>
+                  <Icon name="bus-outline" size={20} color={theme.muted} />
+                  <Text accessibilityLiveRegion="polite" style={[styles.body, styles.grow]}>{t('map.noArrivals')}</Text>
+                </View>
+              )}
               {!!upcoming.length && (
                 <View accessibilityRole="list" style={styles.list}>
                   {upcoming.map((item, index) => (
@@ -471,7 +486,7 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
                         </View>
                         <View style={{ flexGrow: 1, flexBasis: 96, minWidth: 0 }}>
                           <Text style={styles.label}>{item.vehiculo}</Text>
-                          <Text style={styles.small}>{t('map.towards', { destination: item.destino })}</Text>
+                          <Text style={styles.body}>{t('map.towards', { destination: item.destino })}</Text>
                         </View>
                         <Minutes text={t(item.origen === 'simulacion' ? 'map.simulatedMinutes' : 'map.approximateMinutes', { count: item.minutos })} />
                       </ScalePressable>
@@ -480,8 +495,6 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
                 </View>
               )}
             </>
-          ) : selection.mode === 'vehicle' && selected ? (
-            <Text style={styles.small}>{t('map.noReference')}</Text>
           ) : (
             <>
               <Text accessibilityRole="header" style={compactHeading}>{t('map.list')}</Text>
@@ -495,11 +508,11 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
                       <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: item.color }} />
                       <View style={styles.grow}>
                         <Text style={styles.label}>{t('map.vehicle', { vehicle: item.vehiculo, line: item.linea })}</Text>
-                        <Text style={styles.small}>
+                        <Text style={styles.body}>
                           {towards(item.recorrido_id, item.sentido)}
                           {item.electrica ? ` · ${t('map.electric')}` : ''}
                         </Text>
-                        <Text style={styles.small}>{status(item.posicion)}</Text>
+                        <Text style={styles.body}>{status(item.posicion)}</Text>
                       </View>
                     </ScalePressable>
                   </Animated.View>
@@ -551,6 +564,23 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
             : <Icon name={userLocation.status === 'ready' ? 'locate' : 'locate-outline'} size={22} color={theme.action} />}
         </ScalePressable>
       </View>
+      {hasSimulation && (
+        <View pointerEvents="box-none" style={{ position: 'absolute', top: 68, right: 68, left: 12, alignItems: 'flex-end', gap: 8 }}>
+          <ScalePressable accessibilityRole="button" accessibilityLabel={t('map.info')}
+            accessibilityState={{ expanded: showMapInfo }} onPress={() => setShowMapInfo((open) => !open)}
+            style={({ focused, pressed }: PressState) => [{
+              width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center',
+              backgroundColor: pressed || showMapInfo ? theme.surface : theme.paper, borderWidth: 1, borderColor: theme.border,
+            }, focusRing(focused, theme.action)]}>
+            <Icon name="information-circle-outline" size={22} color={theme.action} />
+          </ScalePressable>
+          {showMapInfo && (
+            <Text accessibilityLiveRegion="polite" style={[styles.body, {
+              padding: 12, borderRadius: 12, backgroundColor: theme.paper, borderWidth: 1, borderColor: theme.edge,
+            }]}>{t('map.simulated')}</Text>
+          )}
+        </View>
+      )}
     </View>
   );
 
