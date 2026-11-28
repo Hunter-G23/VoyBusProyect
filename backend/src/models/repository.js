@@ -1,6 +1,6 @@
 function repository(db) {
   return {
-    activeVehicles: () =>
+    activeVehicles: (linkable = false) =>
       db
         .prepare(
           `SELECT s.id AS servicio_id,v.codigo_vinculacion AS vehiculo,l.codigo AS linea,
@@ -10,7 +10,14 @@ function repository(db) {
       LEFT JOIN posicion_vehiculo p ON p.id=(
         SELECT id FROM posicion_vehiculo WHERE servicio_id=s.id ORDER BY medida_en DESC,id DESC LIMIT 1
       )
-      WHERE s.estado='activo' AND v.activo=1 ORDER BY v.codigo_vinculacion`,
+      WHERE s.estado='activo' AND v.activo=1
+      ${
+        linkable
+          ? `AND r.activo=1 AND l.activa=1 AND EXISTS(
+        SELECT 1 FROM usuario u WHERE u.id=s.conductor_id AND u.activo=1 AND u.rol='conductor'
+      )`
+          : ""
+      } ORDER BY v.codigo_vinculacion`,
         )
         .all(),
     routeStops: (recorridoId) =>

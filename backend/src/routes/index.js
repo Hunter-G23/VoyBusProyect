@@ -14,6 +14,7 @@ function routes(controller, repo, config) {
   const router = Router();
   const auth = authenticate(repo, config);
   const passenger = requireRole("pasajero");
+  const driver = requireRole("conductor");
   const admin = requireRole("administrador");
   router.post("/auth/registro", controller.register);
   router.post("/auth/login", controller.login);
@@ -68,15 +69,51 @@ function routes(controller, repo, config) {
   router.get("/red/mapa", controller.map);
   router.get("/red/paraderos/:id/llegadas", controller.arrivals);
   router.get("/viaje/actual", auth, passenger, controller.current);
+  router.get("/viaje/cercanas", auth, passenger, controller.nearby);
   router.post("/viaje/vincular", auth, passenger, controller.link);
+  router.post(
+    "/viaje/vincular-cercania",
+    auth,
+    passenger,
+    controller.linkNearby,
+  );
+  router.post("/viaje/desvincular", auth, passenger, controller.unlink);
+  router.post("/viaje/avisos", auth, passenger, controller.createNotice);
+  router.delete(
+    "/viaje/avisos/actual",
+    auth,
+    passenger,
+    controller.cancelNotice,
+  );
   router.post("/viaje/solicitudes", auth, passenger, controller.createRequest);
   router.get("/viaje/solicitudes/:id", auth, passenger, controller.request);
-  router.get(
-    "/conductor/servicio/solicitudes",
+  router.post(
+    "/viaje/solicitudes/:id/cancelar",
     auth,
-    requireRole("conductor"),
-    controller.inbox,
+    passenger,
+    controller.cancelRequest,
   );
+  router.get("/conductor/opciones", auth, driver, controller.serviceOptions);
+  router.post("/conductor/servicio", auth, driver, controller.startService);
+  router.post(
+    "/conductor/servicio/cerrar",
+    auth,
+    driver,
+    controller.closeService,
+  );
+  router.post(
+    "/conductor/servicio/avance",
+    auth,
+    driver,
+    controller.advanceService,
+  );
+  router.patch(
+    "/conductor/solicitudes/:id",
+    auth,
+    driver,
+    controller.updateRequest,
+  );
+  router.get("/conductor/servicio/solicitudes", auth, driver, controller.inbox);
   return router;
 }
 module.exports = { routes, photoRoutes };

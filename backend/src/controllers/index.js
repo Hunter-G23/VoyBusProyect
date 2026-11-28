@@ -23,6 +23,15 @@ function controllers(services, config) {
       });
     res.status(status).json(data);
   }
+  const post = (action) => (req, res) => {
+    const { data, replay } = action(
+      req.user.id,
+      req.body,
+      req.get("Idempotency-Key"),
+      req.params.id,
+    );
+    res.status(!replay && (data.creado || data.creada) ? 201 : 200).json(data);
+  };
   return {
     register: asyncAction(async (req, res) =>
       res.status(201).json({ usuario: await services.auth.register(req.body) }),
@@ -161,13 +170,16 @@ function controllers(services, config) {
     map: (req, res) => res.json(services.red.map()),
     arrivals: (req, res) => res.json(services.red.arrivals(req.params.id)),
     current: (req, res) => res.json(services.viaje.current(req.user.id)),
-    link: (req, res) => {
-      const data = services.viaje.link(req.user.id, req.body);
-      res.status(data.creado ? 201 : 200).json(data);
-    },
-    createRequest: (req, res) => {
-      const data = services.viaje.createRequest(req.user.id, req.body);
-      res.status(data.creada ? 201 : 200).json(data);
+    link: post(services.viaje.link),
+    createRequest: post(services.viaje.createRequest),
+    cancelRequest: post(services.viaje.cancelRequest),
+    unlink: post(services.viaje.unlink),
+    nearby: (req, res) => res.json(services.viaje.nearby(req.query)),
+    linkNearby: post(services.viaje.linkNearby),
+    createNotice: post(services.viaje.createNotice),
+    cancelNotice: (req, res) => {
+      services.viaje.cancelNotice(req.user.id);
+      res.status(204).end();
     },
     request: (req, res) =>
       res.json({
@@ -175,6 +187,14 @@ function controllers(services, config) {
       }),
     inbox: (req, res) =>
       res.json(services.conductor.inbox(req.user.id, req.query.servicio_id)),
+    serviceOptions: (req, res) => res.json(services.conductor.options()),
+    startService: post(services.conductor.startService),
+    closeService: post(services.conductor.closeService),
+    advanceService: post(services.conductor.advanceService),
+    updateRequest: (req, res) =>
+      res.json(
+        services.conductor.updateRequest(req.user.id, req.params.id, req.body),
+      ),
   };
 }
 module.exports = { controllers };

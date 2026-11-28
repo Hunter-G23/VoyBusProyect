@@ -55,6 +55,18 @@ CREATE TABLE IF NOT EXISTS evento_solicitud (
  id INTEGER PRIMARY KEY, solicitud_id INTEGER NOT NULL REFERENCES solicitud_parada(id), actor_id INTEGER REFERENCES usuario(id),
  estado_anterior TEXT, estado_nuevo TEXT NOT NULL, fecha TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS aviso_espera (
+ id INTEGER PRIMARY KEY, pasajero_id INTEGER NOT NULL REFERENCES usuario(id) ON DELETE CASCADE,
+ paradero_id INTEGER NOT NULL REFERENCES paradero(id), linea_id INTEGER REFERENCES linea(id),
+ estado TEXT NOT NULL CHECK(estado IN ('activo','atendido','cancelado','expirado')),
+ creado_en TEXT NOT NULL, vence_en TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS aviso_pasajero_activo ON aviso_espera(pasajero_id) WHERE estado='activo';
+CREATE TABLE IF NOT EXISTS post_idempotencia (
+ usuario_id INTEGER NOT NULL REFERENCES usuario(id) ON DELETE CASCADE, operacion TEXT NOT NULL,
+ clave TEXT NOT NULL, huella TEXT NOT NULL, respuesta TEXT NOT NULL,
+ PRIMARY KEY(usuario_id,operacion,clave)
+);
 CREATE TABLE IF NOT EXISTS posicion_vehiculo (
  id INTEGER PRIMARY KEY, servicio_id INTEGER NOT NULL REFERENCES servicio(id),
  latitud REAL NOT NULL CHECK(latitud BETWEEN -90 AND 90), longitud REAL NOT NULL CHECK(longitud BETWEEN -180 AND 180), medida_en TEXT NOT NULL,

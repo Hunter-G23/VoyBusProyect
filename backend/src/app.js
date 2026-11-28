@@ -21,8 +21,8 @@ function createApp(db, config, now = () => new Date(), verifyGoogle) {
   const services = {
     auth: authService(db, repo, config, verifyGoogle),
     red: redService(db, traffic, visible, config, now),
-    viaje: viajeService(db, repo),
-    conductor: conductorService(db),
+    viaje: viajeService(db, repo, now),
+    conductor: conductorService(db, now),
     favoritos: favoritosService(db, visible),
     admin: adminService(db, visible),
     reportes: reportesService(db),
