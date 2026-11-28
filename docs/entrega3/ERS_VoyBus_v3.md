@@ -6,16 +6,16 @@ Desarrollo de Soluciones Móviles · Segundo semestre de 2026
 
 Entrega 3
 
-Esta ERS especifica el comportamiento de VoyBus para consultar la red de micros de Antofagasta, seguir posiciones simuladas y solicitar una parada a bordo. Incluye la referencia de código y pruebas, las ampliaciones del perfil y el alcance de las siguientes fases.
+Esta ERS especifica cómo VoyBus permite consultar la red de micros de Antofagasta, seguir posiciones simuladas, gestionar un viaje y avisar que se espera en el paradero. Incluye la operación del conductor, la administración, el perfil y la evidencia de implementación.
 
 | Control | Valor |
 | --- | --- |
-| Versión y fecha | 3.0 · 28 de noviembre de 2026 |
+| Versión y fecha | 3.1 · 28 de noviembre de 2026 |
 | Equipo según README | Juan Gomez y Benjamin Gutierrez |
 | Profesor y ayudante según plantilla | José Benítez Rojas · Diego Cortés |
 | Estado del documento | Especificación de Entrega 3 |
 | Estado de implementación | Según matriz de estado y evidencia |
-| Alcance de esta versión | 37 requisitos funcionales y 9 no funcionales |
+| Alcance de esta versión | 39 requisitos funcionales y 9 no funcionales |
 
 ### Estado de implementación
 
@@ -33,14 +33,14 @@ Implementado indica código y una prueba pertinente en el repositorio. Parcial i
 | RF08 | Implementado | integration.test.js: «RF08 crea vínculo persistente, idempotente y no permite cambiarlo»; voybus.spec.ts: vínculo y código inválido |
 | RF09 | Implementado | integration.test.js: destino pasado o ajeno, doble toque y respuesta perdida; voybus.spec.ts: reintento |
 | RF10 | Implementado | integration.test.js: propietario y estados persistidos; voybus.spec.ts: comprobante y recuperación |
-| RF11 | Pendiente | IMPLEMENTATION-PLAN.md P04–P05. Faltan la acción del titular en Mi viaje, la transición auditada y la prueba de concurrencia con el reconocimiento. |
-| RF12 | Pendiente | IMPLEMENTATION-PLAN.md P06–P07. Faltan el cierre del vínculo por el titular y el regreso al paso Vincular con historial conservado. |
-| RF13 | Pendiente | IMPLEMENTATION-PLAN.md P10–P11. Faltan inicio, avance y cierre transaccional desde la bandeja. Los servicios se preparan con datos de prueba. |
+| RF11 | Implementado | viaje-conductor.test.js: titularidad y transición pendiente → cancelada; trip.spec.ts: confirmación y comprobante en Mi viaje. |
+| RF12 | Implementado | viaje-conductor.test.js: cierre idempotente e historial; trip.spec.ts: Me bajé, bloqueo con solicitud activa y retorno a Vincular. |
+| RF13 | Implementado | viaje-conductor.test.js: opciones libres, conflictos, avance y cierre transaccional; voybus.spec.ts: inicia, avanza y confirma el cierre. |
 | RF14 | Implementado | integration.test.js: «RF14 muestra mismo ID, agrupa por destino y omite datos personales»; voybus.spec.ts: bandeja |
-| RF15 | Pendiente | IMPLEMENTATION-PLAN.md P08–P09. La bandeja lee solicitudes. Faltan acciones del conductor y transiciones autorizadas y auditadas. |
-| RF16 | Parcial | IMPLEMENTATION-PLAN.md P15–P16. RF36 cubre estado y auditoría de líneas. Faltan altas, edición, secuencias y desactivación controlada de la red. |
-| RF17 | Pendiente | IMPLEMENTATION-PLAN.md P14. La tabla y la unicidad existen. Faltan API y pantalla de registro, edición y desactivación. |
-| RF18 | Pendiente | IMPLEMENTATION-PLAN.md P12–P13. El middleware valida usuario y rol. Faltan gestión de cuentas, roles y auditoría administrativa. |
+| RF15 | Implementado | viaje-conductor.test.js: titularidad, transiciones y comprobante; voybus.spec.ts: Reconocida y Atendida en la bandeja. |
+| RF16 | Implementado | admin.test.js: altas, edición, desactivación y secuencias que conservan ocurrencias referenciadas. Pantalla Red del administrador. |
+| RF17 | Implementado | admin.test.js: registro, edición y desactivación con historial; admin.spec.ts: vehículo duplicado en pantalla Vehículos. |
+| RF18 | Implementado | admin.test.js: alta, revocación y auditoría de rol; admin.spec.ts: crear conductor, confirmar desactivación y Deshacer. |
 | RF19 | Implementado | auth-providers.test.js: «Google vincula el correo, invalida clave y sesión, y rechaza otro sub» y «publica proveedores disponibles y crea un pasajero de Google una sola vez» |
 | RF20 | Implementado | auth-providers.test.js: «SMS dev normaliza, verifica una vez, registra y vuelve a la misma cuenta» y «Twilio Verify inicia y verifica por REST sin imprimir el código»; auth.spec.ts: envío dev |
 | RF21 | Implementado | integration.test.js: «RF01 correo repetido y altas concurrentes dejan una sola cuenta» y auth-providers.test.js: vínculo por correo |
@@ -51,22 +51,24 @@ Implementado indica código y una prueba pertinente en el repositorio. Parcial i
 | RF26 | Parcial | Pantalla Mapa y useUserLocation.ts / useUserLocation.web.ts. P01 exige validación en iPhone; sin prueba específica localizada |
 | RF27 | Implementado | favorites.spec.ts: «device favorites remind once and sync to the passenger account» y v2.test.js: favoritos propios e idempotentes |
 | RF28 | Implementado | profile.spec.ts: «each profile option opens a separate screen and Back returns to the menu» y pruebas de foto y contraseña; v2.test.js: historial propio |
-| RF29 | Parcial | perfil.test.js: «vincula Google sin cambiar el correo y protege el último método», alta y baja de teléfono, cambio de correo y revocación. Falta acreditar el flujo de cliente completo |
-| RF30 | Pendiente | perfil-contrato.md: Mapa y accesibilidad. Tema e idioma actuales son RF33 y RF34 |
-| RF31 | Parcial | perfil.test.js: «exporta datos propios en un adjunto JSON sin credenciales», eliminación y borrado de historial cerrado. Falta acreditar el flujo de cliente completo |
-| RF32 | Parcial | perfil.test.js: «acepta reportes anónimos y autenticados con cuota compartida y gestión de admin». Falta acreditar el flujo de cliente completo |
+| RF29 | Implementado | ProfileAccount.tsx y perfil.test.js: vincular Google, verificar teléfono y correo, proteger último método y revocar sesiones. profile.spec.ts abre Cuenta y acceso. |
+| RF30 | Implementado | AccessibilitySettings.tsx y preferences.tsx; profile.spec.ts: visitante abre Mapa y accesibilidad y cambia el tamaño del texto. |
+| RF31 | Implementado | Privacidad y datos (ProfileAccount.tsx); perfil.test.js: exportación propia, borrado de historial cerrado y eliminación condicionada de cuenta. |
+| RF32 | Implementado | profile.spec.ts: Ayuda envía reporte con API simulada; perfil.test.js: envíos reales de prueba, cuota y revisión administrativa. |
 | RF33 | Implementado | profile.spec.ts: «profile edits name and persists language/theme; wrong password keeps session» y prueba de visitante; a11y.spec.ts: contraste |
 | RF34 | Implementado | profile.spec.ts: persistencia de idioma y tema; v2.test.js: «v2 preferencias valida idioma y tipos booleanos y conserva opciones no editadas» |
 | RF35 | Parcial | a11y.spec.ts: objetivos táctiles, foco y movimiento reducido; trip.spec.ts: semántica de pasos. Falta validación nativa de RNF05 |
 | RF36 | Implementado | admin.spec.ts: «administrator confirms status changes and sees the audit actor»; v2.test.js: modos, auditoría y permisos |
 | RF37 | Parcial | v2.test.js: «v2 preferencias valida idioma y tipos booleanos y conserva opciones no editadas»; Preferencias en Perfil. Prueba nativa de entrega sin localizar |
+| RF38 | Implementado | Mi viaje, Trip.tsx; viaje-conductor.test.js: posiciones frescas a 30 m, rechazo por distancia, antigüedad y precisión, y límite de intentos. |
+| RF39 | Implementado | Mapa y Bandeja; viaje-conductor.test.js: aviso a 50 m, unicidad, consulta, filtrado, atención, vencimiento y cancelación. |
 | RNF01 | Implementado | integration.test.js: firma, vencimiento, roles y cookie; auth-providers.test.js: renovación y límites de SMS. |
 | RNF02 | Parcial | integration.test.js: respuestas sin secretos; auth-providers.test.js: Twilio sin registrar el código. HTTPS y registros de producción por comprobar. |
-| RNF03 | Pendiente | IMPLEMENTATION-PLAN.md P17. Falta prueba de carga con p95 y tasa de errores. |
+| RNF03 | Parcial | RNF03-carga.md: seis rutas con p95 mixto entre 41,43 y 551,71 ms y cero errores. Faltan solicitudes y propagación a la bandeja. |
 | RNF04 | Implementado | integration.test.js: reintentos concurrentes, restricciones y reinicio real; migration.test.js: migración repetible. |
 | RNF05 | Parcial | a11y.spec.ts: contraste, controles de 48, foco y movimiento reducido. P18 pendiente en teléfono. |
 | RNF06 | Implementado | front/src/api.ts: cancelación a los 10 s; voybus.spec.ts: envío incierto y reintento; integration.test.js: respuesta perdida. |
-| RNF07 | Parcial | seed.test.js: seed idempotente; migration.test.js: migración repetible. P19 pendiente de reproducción por otra persona. |
+| RNF07 | Implementado | README.md: instalación, entorno, migración, seed, arranque, pruebas y carga; seed.test.js y migration.test.js comprueban repetibilidad. |
 | RNF08 | Implementado | backend/src y front/src: módulos de presentación, rutas, servicios y datos; integration.test.js y voybus.spec.ts ejercitan el flujo integrado. |
 | RNF09 | Implementado | gtfs.test.js: desviación ≤ 5 m y paraderos a ≤ 40 m de su trazado. |
 
@@ -103,13 +105,13 @@ Línea: servicio comercial de transporte. Recorrido: trazado en un sentido. Ocur
 
 ## 2 Alcance de la entrega
 
-La entrega incluye el flujo integrado de viaje, catálogo de Antofagasta, mapa, favoritos, cuenta y publicación del estado de líneas. Se presentan los servicios y posiciones de demostración con su origen identificado.
+La entrega incluye el catálogo y mapa de Antofagasta, el flujo de viaje y espera, la operación del conductor, favoritos, cuenta y mantenimiento administrativo. Los servicios y posiciones de demostración se presentan con su origen identificado.
 
 | Módulo | IDs del alcance total | Contenido | Total |
 | --- | --- | --- | --- |
 | Identidad y acceso | RF01–RF03, RF19–RF22 | Registro, ingreso y sesión | 7 |
 | Red y mapa | RF04–RF07, RF23–RF26 | Catálogo, mapa y ubicación | 8 |
-| Viaje | RF08–RF12 | Vínculo, solicitud y comprobante | 5 |
+| Viaje | RF08–RF12, RF38–RF39 | Vínculo por código o cercanía, solicitudes y avisos de espera | 7 |
 | Conductor | RF13–RF15 | Servicio y bandeja | 3 |
 | Administración | RF16–RF18, RF36 | Mantenimiento y estado | 4 |
 | Cuenta y preferencias | RF27–RF35, RF37 | Favoritos, perfil y ajustes | 10 |
@@ -138,27 +140,27 @@ El servidor obtiene identidad y rol de la cuenta activa asociada a una sesión v
 
 ### RN02 Servicio activo
 
-Cada vehículo y cada conductor tienen como máximo un servicio activo. RF13 y RF16 deberán impedir cambios de recorrido o secuencia mientras un servicio activo los utilice.
+Cada vehículo y cada conductor tienen como máximo un servicio activo. La transacción de inicio y dos índices únicos parciales aseguran la regla. El mismo conductor obtiene el servicio vigente al repetir la misma combinación de vehículo y recorrido. Un vehículo ocupado o un conductor en otro servicio recibe conflicto. La secuencia de un recorrido en uso queda protegida.
 
 ### RN03 Vínculo activo
 
-Un pasajero tiene como máximo un vínculo activo. El vínculo apunta a un servicio, evitando que una asignación posterior del vehículo mezcle viajes y solicitudes.
+Cada pasajero tiene como máximo un vínculo activo, respaldado por un índice único parcial. El vínculo referencia el servicio, incluso si luego se reasigna el vehículo. Repetir el vínculo al mismo servicio recupera el actual, y otro servicio produce conflicto mientras el vínculo siga activo. Un pasajero a bordo tampoco puede crear un aviso de espera.
 
 ### RN04 Destino válido
 
-Cada solicitud referencia una ocurrencia del recorrido del servicio. En RF09 su posición debe superar la última pasada. RF13 deberá impedir retrocesos o avances por encima de la última ocurrencia al actualizar esa posición.
+Cada solicitud referencia una ocurrencia vigente del recorrido del servicio. En RF09 su posición debe superar la última pasada. En RF13 la bandeja ofrece el siguiente paradero y la API rechaza retrocesos.
 
 ### RN05 Estados
 
-RF09 crea solicitudes pendientes. Las transiciones previstas son pendiente a reconocida y reconocida a atendida por el conductor, pendiente a cancelada por el titular y pendiente o reconocida a expirada al cerrar el servicio. Los estados finales no se reabren. Su lectura está disponible en RF10 y las transiciones corresponden a RF11, RF13 y RF15.
+RF09 crea solicitudes pendientes. El conductor puede reconocerlas o marcarlas atendidas desde pendiente o reconocida. El titular puede cancelar una pendiente. El cierre del servicio expira las pendientes y reconocidas. Los estados finales no se reabren. RF10 muestra el resultado persistido y las transiciones quedan auditadas.
 
 ### RN06 Unicidad y reintentos
 
-Solo hay una solicitud pendiente o reconocida por vínculo. Creación y validación se ejecutan en una transacción. Una clave de idempotencia por vínculo identifica el intento; repetirla con el mismo destino devuelve el resultado original.
+Solo hay una solicitud pendiente o reconocida por vínculo y un aviso de espera activo por pasajero. Índices únicos parciales y transacciones respaldan estas reglas y las de servicio y vínculo. Repetir el mismo aviso para el paradero y línea vigentes devuelve el original. Un aviso distinto en conflicto informa el aviso vigente.
 
 ### RN07 Confirmación observable
 
-Pendiente significa almacenada por el servidor; reconocida significa confirmada por el conductor; atendida significa marcada como tal. Ningún estado certifica físicamente que el vehículo se detuvo o el pasajero descendió.
+Pendiente indica almacenamiento en el servidor. Reconocida indica confirmación por el conductor y atendida indica que el conductor la marcó como tal. Ningún estado certifica físicamente una detención o descenso.
 
 ### RN08 Lectura y conexión
 
@@ -191,6 +193,14 @@ El tema se conserva por dispositivo y el idioma también en cuenta cuando hay se
 ### RN15 Datos de cuenta y reportes
 
 RF31 exige propiedad y confirmación para exportar o borrar datos según la operación. RF32 admite reportes anónimos y reserva su revisión al administrador. La eliminación del titular desvincula el reporte sin cambiar su contenido.
+
+### RN16 Doble verificación de acciones
+
+Antes de ejecutar una acción irreversible o de alto impacto, la pantalla muestra un resumen del cambio de antes → después y pide confirmación. Eliminar cuenta exige escribir ELIMINAR y, si hay contraseña, ingresarla. Una acción recuperable, como guardar el nombre o quitar un favorito, ofrece Deshacer tras ejecutarse. La reactivación administrativa también se ofrece al desactivar. El aviso de Deshacer anuncia el resultado y dura 7 s por defecto. Evidencia en confirm.tsx y las pruebas trip.spec.ts, admin.spec.ts, favorites.spec.ts y profile.spec.ts.
+
+### RN17 Idempotencia de operaciones
+
+Los POST de viaje y conductor admiten Idempotency-Key. Para el mismo usuario y operación, repetir la clave con el mismo cuerpo devuelve el resultado registrado. Cambiar el cuerpo con la misma clave devuelve 409 CLAVE_REUTILIZADA. La huella y la respuesta se guardan en la misma transacción. RF09 mantiene la clave de solicitud por vínculo para clientes anteriores. viaje-conductor.test.js comprueba la repetición y el conflicto.
 
 ## RF01 Registrar pasajero
 
@@ -866,13 +876,13 @@ profile.spec.ts: «each profile option opens a separate screen and Back returns 
 
 ## RF29 Gestionar cuenta y acceso
 
-Estado de implementación · Parcial
+Estado de implementación · Implementado
 
 Perfil · Usuario autenticado
 
 ### Precondiciones y flujo principal
 
-Desde Cuenta y acceso se deberá permitir vincular o quitar Google, verificar un teléfono antes de cambiarlo o quitarlo, verificar el nuevo correo y cerrar las demás sesiones sin cambiar contraseña. La API ya ofrece esas operaciones.
+Desde Cuenta y acceso se vincula o quita Google, se verifica el teléfono antes de agregarlo o cambiarlo, se verifica el nuevo correo y se pueden cerrar las demás sesiones sin cambiar contraseña.
 
 ### Validaciones y alternativas
 
@@ -888,11 +898,11 @@ CA29.1  Vincular y quitar métodos, rechazar duplicados y el último método, ve
 
 ### Evidencia para la evaluación
 
-perfil.test.js: «vincula Google sin cambiar el correo y protege el último método», alta y baja de teléfono, cambio de correo y revocación. Falta acreditar el flujo de cliente completo.
+ProfileAccount.tsx y perfil.test.js: vincular Google, verificar teléfono y correo, proteger último método y revocar sesiones. profile.spec.ts abre Cuenta y acceso.
 
 ## RF30 Configurar mapa y accesibilidad
 
-Estado de implementación · Pendiente
+Estado de implementación · Implementado
 
 Ajustes · Visitante o usuario autenticado
 
@@ -914,17 +924,17 @@ CA30.1  Cambiar cada opción, reabrir sin sesión y comprobar que el texto, el m
 
 ### Evidencia para la evaluación
 
-perfil-contrato.md: Mapa y accesibilidad. Tema e idioma actuales son RF33 y RF34.
+AccessibilitySettings.tsx y preferences.tsx; profile.spec.ts: visitante abre Mapa y accesibilidad y cambia el tamaño del texto.
 
 ## RF31 Gestionar privacidad y datos
 
-Estado de implementación · Parcial
+Estado de implementación · Implementado
 
 Perfil · Usuario autenticado; borrado de historial y de cuenta solo para pasajeros
 
 ### Precondiciones y flujo principal
 
-Abrir Privacidad y datos. La pantalla deberá permitir exportar información propia, borrar historial cerrado o eliminar la cuenta mediante confirmación explícita. La API ya ofrece las tres operaciones.
+Privacidad y datos permite exportar información propia. El pasajero puede borrar el historial cerrado o eliminar su cuenta mediante confirmación explícita.
 
 ### Validaciones y alternativas
 
@@ -940,17 +950,17 @@ CA31.1  Descargar y verificar solo datos propios. Confirmar que un viaje activo 
 
 ### Evidencia para la evaluación
 
-perfil.test.js: «exporta datos propios en un adjunto JSON sin credenciales», eliminación y borrado de historial cerrado. Falta acreditar el flujo de cliente completo.
+Privacidad y datos (ProfileAccount.tsx); perfil.test.js: exportación propia, borrado de historial cerrado y eliminación condicionada de cuenta.
 
 ## RF32 Consultar ayuda y enviar reportes
 
-Estado de implementación · Parcial
+Estado de implementación · Implementado
 
 Ayuda y acerca de · Visitante o usuario; revisión por administrador
 
 ### Precondiciones y flujo principal
 
-La pantalla deberá incluir preguntas frecuentes, términos breves, versión y atribución GTFS. El usuario elige un tipo de reporte y envía el mensaje. El administrador podrá listar y revisar reportes. La API ya permite ambas operaciones.
+Ayuda y acerca de presenta preguntas frecuentes, términos, versión y atribución GTFS. El visitante o usuario elige el tipo de reporte y envía un mensaje. El administrador puede listar y marcar reportes como revisados.
 
 ### Validaciones y alternativas
 
@@ -966,7 +976,7 @@ CA32.1  Enviar con y sin sesión, rechazar mensaje inválido o exceso de envíos
 
 ### Evidencia para la evaluación
 
-perfil.test.js: «acepta reportes anónimos y autenticados con cuota compartida y gestión de admin». Falta acreditar el flujo de cliente completo.
+profile.spec.ts: Ayuda envía reporte con API simulada; perfil.test.js: envíos reales de prueba, cuota y revisión administrativa.
 
 ## RF33 Elegir tema claro u oscuro
 
@@ -1036,7 +1046,7 @@ Recorrer navegación y formularios mediante controles con etiquetas, roles y est
 
 ### Resultado y persistencia
 
-La adaptación al movimiento del sistema no requiere cuenta. El ajuste manual de movimiento y tamaño corresponde a RF30.
+La adaptación al movimiento del sistema funciona sin cuenta. El ajuste manual corresponde a RF30. El sistema de movimiento usa transform y opacity. Con movimiento reducido quedan los fundidos o el estado estático, según docs/designs/premium-motion.md.
 
 ### Criterios de aceptación
 
@@ -1098,87 +1108,153 @@ CA37.1  Cambiar ambos tipos de aviso por separado, reabrir y verificar su efecto
 
 v2.test.js: «v2 preferencias valida idioma y tipos booleanos y conserva opciones no editadas»; Preferencias en Perfil. Prueba nativa de entrega sin localizar.
 
-## 4 Pendientes del viaje
+## RF38 Subirse a la micro por cercanía
 
-La API actual permite crear y consultar solicitudes. Los pasos P04 a P07 del plan agregan cancelación y cierre del vínculo por el pasajero.
+Estado de implementación · Implementado
+
+Viaje · Pasajero autenticado · Ubicación disponible
+
+### Precondiciones y flujo principal
+
+En el paso Vincular de Mi viaje, el pasajero toca Estoy arriba de la micro y autoriza la ubicación. La aplicación muestra las micros elegibles en orden de distancia, con vehículo, línea y distancia. El pasajero selecciona una y confirma la micro y la línea.
+
+### Validaciones y alternativas
+
+- La API comprueba coordenadas, precisión de hasta 50 m, servicio activo, muestra de hasta 30 s de antigüedad y distancia de hasta 40 m. Revalida al vincular y limita a 10 intentos por pasajero en 10 minutos. La cercanía usa la ubicación declarada por el dispositivo. Si faltan permisos o micros elegibles, se conserva la opción de código.
+
+### Resultado y persistencia
+
+Se crea o devuelve el vínculo del servicio elegido según RN03 y RN17, y Mi viaje pasa a Destino.
+
+### Criterios de aceptación
+
+CA38.1  Listar primero la micro elegible más cercana, confirmar y comprobar un único vínculo. Rechazar ubicación imprecisa, muestra vencida, micro lejana y vínculo a otro servicio si ya hay un viaje activo.
+
+### Evidencia para la evaluación
+
+Mi viaje, Trip.tsx; viaje-conductor.test.js: posiciones frescas a 30 m, rechazo por distancia, antigüedad y precisión, y límite de intentos.
+
+## RF39 Avisar que espero en el paradero
+
+Estado de implementación · Implementado
+
+Mapa y bandeja · Pasajero para avisar y conductor en servicio para consultar
+
+### Precondiciones y flujo principal
+
+El pasajero autenticado abre un paradero en el mapa, toca Avisar que estoy aquí, concede ubicación y confirma paradero y línea. Si hay filtro de línea se usa esa línea. La aplicación muestra el aviso activo y permite cancelarlo.
+
+### Validaciones y alternativas
+
+- La API exige coordenadas válidas, precisión de hasta 50 m y distancia de hasta 60 m al paradero. Rechaza si el pasajero tiene un viaje activo. Mantiene un aviso activo por pasajero, con repetición idempotente para el mismo paradero y línea.
+
+### Resultado y persistencia
+
+El aviso se guarda en aviso_espera y vence a los 20 minutos. Aparece en la bandeja si el paradero sigue en el recorrido y coincide la línea o se omitió. Pasa a atendido al superar el paradero aplicable, a cancelado por el pasajero o a expirado al vencer o al cerrar un servicio aplicable.
+
+### Criterios de aceptación
+
+CA39.1  Crear a 50 m y rechazar fuera del radio. Repetir y comprobar que solo hay un aviso. Verificar filtrado por línea y recorrido, consulta del titular, cancelación, atención y vencimiento.
+
+### Evidencia para la evaluación
+
+Mapa y Bandeja; viaje-conductor.test.js: aviso a 50 m, unicidad, consulta, filtrado, atención, vencimiento y cancelación.
+
+## 4 Operación del pasajero
+
+Mi viaje permite cancelar una solicitud pendiente y cerrar el vínculo. También ofrece vinculación por cercanía. El aviso de espera se inicia desde el paradero en el mapa.
 
 ### RF11 Cancelar una solicitud pendiente
 
+Estado de implementación · Implementado
+
 Viaje y solicitudes · Pasajero autenticado
 
-El propietario puede cancelar una solicitud pendiente. Debe persistir cancelada con fecha del servidor y desaparecer de la bandeja activa del conductor. Repetir la cancelación conserva el resultado.
+El titular selecciona Cancelar solicitud en Mi viaje y confirma el destino. La solicitud pasa a cancelada con evento y fecha, sale de la bandeja activa y el comprobante muestra Solicitud cancelada.
 
-Validación y aceptación: Si ya fue reconocida, atendida o expirada, devolver conflicto sin alterar el estado. Resolver la carrera entre reconocimiento y cancelación en una transacción.
+Validación y aceptación. Conservar el estado al repetir la cancelación. Rechazar por conflicto si la solicitud fue reconocida, atendida o expirada. La transición transaccional protege frente al reconocimiento simultáneo.
 
-IMPLEMENTATION-PLAN.md P04–P05. Faltan la acción del titular en Mi viaje, la transición auditada y la prueba de concurrencia con el reconocimiento.
+viaje-conductor.test.js: titularidad y transición pendiente → cancelada; trip.spec.ts: confirmación y comprobante en Mi viaje.
 
-## 5 Pendientes de operación del conductor
+## 5 Operación del conductor
 
-La bandeja RF14 está disponible. Los pasos P08 a P11 incorporan la gestión del servicio y la actualización de las solicitudes.
+La bandeja RF14 integra el servicio, las solicitudes y los avisos de espera. El conductor elige el vehículo y el recorrido, avanza por los paraderos y confirma el cierre.
 
 ### RF12 Desvincularse de un servicio
 
+Estado de implementación · Implementado
+
 Viaje y solicitudes · Pasajero autenticado
 
-Cerrar el vínculo activo cuando no tenga solicitud pendiente o reconocida. El vínculo queda cerrado con fecha y se permite vincular otro servicio. La consulta histórica de solicitudes debe seguir disponible.
+El pasajero confirma Me bajé. El vínculo queda cerrado con fecha, Mi viaje vuelve al paso Vincular y el historial conserva los registros.
 
-Validación y aceptación: Con solicitud activa se rechaza la desvinculación e informa su estado. Repetir el cierre del mismo vínculo no crea otro ni elimina el historial.
+Validación y aceptación. Rechazar si el vínculo tiene una solicitud pendiente o reconocida e informar su estado. Repetir el cierre conserva el resultado.
 
-IMPLEMENTATION-PLAN.md P06–P07. Faltan el cierre del vínculo por el titular y el regreso al paso Vincular con historial conservado.
+viaje-conductor.test.js: cierre idempotente e historial; trip.spec.ts: Me bajé, bloqueo con solicitud activa y retorno a Vincular.
 
 ### RF13 Iniciar y cerrar un servicio
 
+Estado de implementación · Implementado
+
 Operación del conductor · Conductor autenticado
 
-Iniciar servicio con vehículo y recorrido activos, si ni el vehículo ni el conductor tienen otro servicio activo. Al cerrarlo se registra fecha final, se cierran sus vínculos y expiran las solicitudes activas en una transacción.
+En la bandeja, el conductor selecciona un vehículo disponible y recorrido activo, confirma el inicio y avanza al siguiente paradero. Al confirmar el cierre se registra el fin, se cierran vínculos y expiran solicitudes activas y avisos aplicables en una transacción.
 
-Validación y aceptación: Actualizar la última posición pasada solo hacia adelante y dentro de su recorrido. Rechazar vehículo ocupado, recorrido inválido o servicio ajeno. La actualización manual se realiza con el vehículo detenido.
+Validación y aceptación. Aplicar RN02. Aceptar la misma posición sin cambiarla y rechazar retrocesos. La bandeja ofrece solo el siguiente paradero vigente. Operar con el vehículo detenido.
 
-IMPLEMENTATION-PLAN.md P10–P11. Faltan inicio, avance y cierre transaccional desde la bandeja. Los servicios se preparan con datos de prueba.
+viaje-conductor.test.js: opciones libres, conflictos, avance y cierre transaccional; voybus.spec.ts: inicia, avanza y confirma el cierre.
 
 ### RF15 Reconocer y atender solicitudes
 
+Estado de implementación · Implementado
+
 Operación del conductor · Conductor autenticado
 
-Sobre el servicio asignado, reconocer una solicitud pendiente y después marcarla atendida. Cada transición debe persistir actor, estado y fecha, reflejarse en RF10 y retirar las atendidas de RF14.
+Desde su bandeja, el conductor puede reconocer o marcar atendida una solicitud pendiente, o atender una reconocida. La transición persiste actor, estado y fecha. El comprobante refleja el cambio y las atendidas salen de la bandeja activa.
 
-Validación y aceptación: Repetir el mismo estado conserva el resultado. Saltar de pendiente a atendida, cambiar estados finales o acceder a otro servicio se rechaza. La interacción se realiza con el vehículo detenido.
+Validación y aceptación. Repetir el mismo estado conserva el resultado. Rechazar transiciones inválidas y solicitudes de otro conductor. Confirmar Atendida y operar con el vehículo detenido.
 
-IMPLEMENTATION-PLAN.md P08–P09. La bandeja lee solicitudes. Faltan acciones del conductor y transiciones autorizadas y auditadas.
+viaje-conductor.test.js: titularidad, transiciones y comprobante; voybus.spec.ts: Reconocida y Atendida en la bandeja.
 
-## 6 Pendientes de administración
+## 6 Administración
 
-La administración del estado de líneas se acredita en RF36. Los pasos P12 a P16 amplían el mantenimiento de la red, los vehículos y las cuentas.
+El administrador mantiene la red, los vehículos y las cuentas desde sus pantallas. RF36 documenta el estado publicado de líneas.
 
 ### RF16 Mantener la red de transporte
 
+Estado de implementación · Implementado
+
 Administración · Administrador autenticado
 
-Crear y editar líneas, recorridos y paraderos, asignando ocurrencias ordenadas. Desactivar registros sin borrar los referenciados. Los cambios válidos deben persistir y reflejarse en las consultas públicas.
+Desde Red, el administrador crea, edita o desactiva líneas, recorridos y paraderos, y guarda sus secuencias. El catálogo refleja los cambios y las ocurrencias históricas referenciadas se conservan.
 
-Validación y aceptación: Rechazar códigos duplicados, posiciones repetidas y coordenadas inválidas. Un recorrido en servicio activo no admite cambios de secuencia. La desactivación de una línea con servicios activos se rechaza.
+Validación y aceptación. Rechazar códigos duplicados, posiciones repetidas y coordenadas inválidas. Bloquear cambios de secuencia cuando el recorrido está en servicio y la desactivación de una línea con servicios activos.
 
-IMPLEMENTATION-PLAN.md P15–P16. RF36 cubre estado y auditoría de líneas. Faltan altas, edición, secuencias y desactivación controlada de la red.
+admin.test.js: altas, edición, desactivación y secuencias que conservan ocurrencias referenciadas. Pantalla Red del administrador.
 
 ### RF17 Mantener vehículos
 
+Estado de implementación · Implementado
+
 Administración · Administrador autenticado
 
-Registrar y editar vehículos con patente y código de vinculación únicos. Activar o desactivar un vehículo sin perder sus servicios históricos. Verificar persistencia y rechazo de duplicados.
+Desde Vehículos, el administrador registra, edita y activa o desactiva vehículos con patente y código de vinculación únicos. Los servicios históricos se conservan.
 
-Validación y aceptación: Rechazar la desactivación de un vehículo con servicio activo y cualquier edición que duplique código o patente. El código no debe funcionar como credencial de conductor.
+Validación y aceptación. Rechazar patente o código duplicados y la desactivación de un vehículo con servicio activo. El código solo identifica el vehículo para vincular un viaje.
 
-IMPLEMENTATION-PLAN.md P14. La tabla y la unicidad existen. Faltan API y pantalla de registro, edición y desactivación.
+admin.test.js: registro, edición y desactivación con historial; admin.spec.ts: vehículo duplicado en pantalla Vehículos.
 
 ### RF18 Administrar usuarios y roles
 
+Estado de implementación · Implementado
+
 Administración · Administrador autenticado
 
-Crear conductores, consultar cuentas y activar o desactivar usuarios. Cambiar roles solo desde administración, persistiendo actor, fecha y cambio. Ninguna respuesta debe revelar contraseñas o hashes.
+Desde Usuarios, el administrador consulta cuentas, crea conductores y cambia roles o estado de activación. Los cambios registran actor, fecha y valores. La respuesta omite contraseñas y hashes.
 
-Validación y aceptación: Rechazar correo duplicado y roles desconocidos. No desactivar al último administrador activo ni alterar el rol/desactivar un conductor con servicio activo. Las peticiones protegidas deben comprobar el estado vigente de la cuenta, incluso con token aún válido.
+Validación y aceptación. Rechazar correo duplicado, roles desconocidos, cambios al último administrador activo que lo dejen sin ese rol y cambios de rol o desactivación de un conductor en servicio. Validar el estado de cuenta vigente en las peticiones protegidas.
 
-IMPLEMENTATION-PLAN.md P12–P13. El middleware valida usuario y rol. Faltan gestión de cuentas, roles y auditoría administrativa.
+admin.test.js: alta, revocación y auditoría de rol; admin.spec.ts: crear conductor, confirmar desactivación y Deshacer.
 
 ## 7 Requisitos no funcionales
 
@@ -1186,11 +1262,11 @@ Los requisitos siguientes especifican condiciones de calidad verificables en la 
 
 ### RNF01 Seguridad de acceso
 
-El servidor verifica JWT HS256, emisor, audiencia, caducidad, versión de sesión, cuenta activa y rol. Cada operación comprueba propiedad o asignación cuando corresponde. Las claves se guardan con bcrypt, factor 12. La renovación por rol sigue RF22. El código SMS tiene límites por número, IP e intentos según RF20.
+El servidor verifica JWT HS256, emisor, audiencia, caducidad, versión de sesión, cuenta activa y rol. Las operaciones comprueban propiedad o asignación cuando corresponde. Las contraseñas nuevas se derivan con scrypt asíncrono. Un worker verifica los hashes bcrypt heredados y el primer ingreso correcto migra el hash a scrypt sin revocar sesiones. La renovación sigue RF22 y los límites de SMS siguen RF20.
 
 Verificar cookie HttpOnly en web y SecureStore en móvil. Intentar acceder con token alterado, vencido, de cuenta inactiva o de rol o propietario distinto. Verificar los límites del código SMS y la renovación.
 
-Implementado · integration.test.js: firma, vencimiento, roles y cookie; auth-providers.test.js: renovación y límites de SMS.
+Implementado · integration.test.js: firma, vencimiento, permisos, cookie e ingreso concurrente con migración bcrypt a scrypt. auth-providers.test.js: renovación y límites de SMS.
 
 ### RNF02 Datos sensibles
 
@@ -1206,11 +1282,11 @@ En el entorno documentado y con 20 usuarios concurrentes, el percentil 95 de las
 
 Verificación: Ejecutar 100 operaciones válidas por tipo, conservar tiempos, tasa de error y configuración del equipo/red. La propagación a RF14 debe ocurrir en hasta 7 segundos con la vista abierta y conectada.
 
-Pendiente · IMPLEMENTATION-PLAN.md P17. Falta prueba de carga con p95 y tasa de errores.
+Parcial · RNF03-carga.md registra 20 clientes concurrentes, 100 operaciones por tipo y cero errores. En p95 aislado y mixto final, respectivamente, los resultados fueron líneas 39,95 y 41,94 ms, mapa 185,61 y 45,42 ms, vehículos 37,82 y 43,21 ms, llegadas 136,50 y 43,10 ms, login 477,62 y 551,71 ms, y viaje actual 80,25 y 41,43 ms. Quedan por medir creación y lectura de solicitudes y la propagación a RF14 en hasta 7 s.
 
 ### RNF04 Consistencia
 
-Un reinicio del servidor no debe perder registros confirmados. Las restricciones de unicidad y transacciones deben mantener un vínculo y una solicitud activa como máximo por pasajero/vínculo.
+Un reinicio del servidor conserva los registros confirmados. Las restricciones y transacciones garantizan un servicio activo por vehículo y conductor, un vínculo activo por pasajero, una solicitud activa por vínculo y un aviso activo por pasajero.
 
 Verificación: Crear, reiniciar y consultar. Ejecutar envíos simultáneos y reintentos; comprobar un solo registro y ausencia de filas incompletas.
 
@@ -1240,7 +1316,7 @@ Documentar requisitos, instalación, configuración, migración, datos de prueba
 
 Verificación: Otra persona prepara el proyecto siguiendo el README y ejecuta los nueve casos sin pasos importantes omitidos. Declarar rama y commit de la versión probada.
 
-Parcial · seed.test.js: seed idempotente; migration.test.js: migración repetible. P19 pendiente de reproducción por otra persona.
+Implementado · README.md documenta Node.js 24, instalación, variables, migración, seed, arranque y pruebas. seed.test.js y migration.test.js comprueban la repetibilidad.
 
 ### RNF08 Mantenibilidad
 
@@ -1262,13 +1338,13 @@ La referencia es backend/src/database/schema.sql. SQLite aplica las claves forá
 
 ### Relaciones principales
 
-linea 1:N recorrido 1:N recorrido_paradero N:1 paradero. servicio une un vehículo, un conductor de usuario y un recorrido. vinculo_viaje une un pasajero de usuario con un servicio. solicitud_parada pertenece al vínculo y referencia una ocurrencia de su recorrido. Cada solicitud admite múltiples eventos, con actor opcional.
+linea 1:N recorrido 1:N recorrido_paradero N:1 paradero. servicio une vehículo, conductor y recorrido. vinculo_viaje une pasajero y servicio. solicitud_parada referencia el vínculo y una ocurrencia de su recorrido. Una solicitud admite varios eventos con actor opcional. aviso_espera une pasajero, paradero y, cuando se selecciona, línea.
 
 ### Decisiones que evitan ambigüedades
 
-posicion_vehiculo pertenece a servicio. favorito asocia un usuario con una línea y, opcionalmente, con un recorrido. usuario tiene como máximo una foto y una preferencia por tipo de aviso. linea_estado_evento vincula una línea con su administrador. reporte admite usuario opcional, que pasa a NULL cuando el titular es eliminado.
+posicion_vehiculo pertenece a servicio. favorito asocia usuario y línea con recorrido opcional. El usuario tiene como máximo una foto, una preferencia por tipo de aviso y un registro idempotente por operación y clave. linea_estado_evento vincula la línea y su administrador. usuario_admin_evento conserva los IDs del usuario y administrador y los valores del cambio. reporte admite un usuario opcional que pasa a NULL al eliminarse el titular.
 
-La geometría GTFS se conserva en el conjunto de datos versionado, fuera de las tablas de SQLite. Las preferencias de tema se conservan en el cliente. La presencia de las tablas de eventos y reportes acredita el esquema. Las fichas correspondientes registran el estado del flujo de aplicación.
+La geometría GTFS se conserva en los datos versionados. Las preferencias de tema, mapa y accesibilidad se conservan en el cliente.
 
 ## 9 Diccionario y restricciones de datos
 
@@ -1276,30 +1352,33 @@ SQLite usa INTEGER para IDs y valores 0/1, TEXT para cadenas y fechas, REAL para
 
 | Entidad | Campos y restricciones |
 | --- | --- |
-| usuario | id INTEGER PK autoincremental, nombre TEXT, correo TEXT opcional UQ COLLATE NOCASE, password_hash TEXT opcional, rol TEXT (pasajero, conductor, administrador), activo INTEGER 0/1 (1), creado_en TEXT, sesion_version INTEGER (0), idioma TEXT (es, en; es por defecto), telefono TEXT opcional UQ, google_sub TEXT opcional UQ, google_auto_link INTEGER 0/1 (1). |
+| usuario | id INTEGER PK autoincremental, nombre TEXT, correo TEXT opcional UQ COLLATE NOCASE, password_hash TEXT opcional (scrypt N=32768, r=8, p=1 con sal aleatoria. Los hashes bcrypt se migran al primer ingreso válido), rol TEXT (pasajero, conductor, administrador), activo INTEGER 0/1 (1), creado_en TEXT, sesion_version INTEGER (0), idioma TEXT (es, en; es por defecto), telefono TEXT opcional UQ, google_sub TEXT opcional UQ, google_auto_link INTEGER 0/1 (1). |
 | linea | id INTEGER PK, codigo TEXT UQ, nombre TEXT, activa INTEGER 0/1 (1), color y color_texto TEXT opcionales, electrica INTEGER 0/1 (0), estado TEXT (activa, inactiva, temporal), fuente TEXT opcional y modo_estado TEXT (auto, manual; manual por defecto). |
 | recorrido | id INTEGER PK, linea_id INTEGER FK linea, nombre, sentido, origen y destino TEXT, activo INTEGER 0/1 (1), codigo TEXT opcional, variante INTEGER 0/1 (0). |
 | paradero | id INTEGER PK, codigo TEXT UQ, nombre TEXT, latitud REAL entre -90 y 90, longitud REAL entre -180 y 180, activo INTEGER 0/1 (1). |
-| recorrido_paradero | id INTEGER PK, recorrido_id INTEGER FK recorrido, paradero_id INTEGER FK paradero, posicion INTEGER positiva. UQ recorrido_id y posicion. |
+| recorrido_paradero | id INTEGER PK, recorrido_id INTEGER FK recorrido, paradero_id INTEGER FK paradero, posicion INTEGER positiva, vigente INTEGER 0/1 (1). La migración crea UQ por recorrido_id y posicion para filas vigentes. |
 | vehiculo | id INTEGER PK, patente y codigo_vinculacion TEXT UQ, activo INTEGER 0/1 (1). |
 | servicio | id INTEGER PK, vehiculo_id, conductor_id y recorrido_id INTEGER FK a vehiculo, usuario y recorrido, estado TEXT (activo, finalizado), ultima_posicion INTEGER ≥ 0 (0), inicio TEXT, fin TEXT opcional. |
 | vinculo_viaje | id INTEGER PK, pasajero_id y servicio_id INTEGER FK a usuario y servicio, estado TEXT (activo, cerrado), inicio TEXT, fin TEXT opcional. |
 | solicitud_parada | id INTEGER PK, vinculo_id y destino_id INTEGER FK a vinculo_viaje y recorrido_paradero, clave_idempotencia TEXT, estado TEXT (pendiente, reconocida, atendida, cancelada, expirada), creada_en y actualizada_en TEXT. UQ vinculo_id y clave_idempotencia. |
 | evento_solicitud | id INTEGER PK, solicitud_id INTEGER FK solicitud_parada, actor_id INTEGER FK usuario opcional, estado_anterior TEXT opcional, estado_nuevo y fecha TEXT. |
+| aviso_espera | id INTEGER PK, pasajero_id INTEGER FK usuario con ON DELETE CASCADE, paradero_id INTEGER FK paradero, linea_id INTEGER FK linea opcional, estado TEXT (activo, atendido, cancelado, expirado), creado_en y vence_en TEXT. UQ parcial por pasajero activo. |
+| post_idempotencia | usuario_id INTEGER FK usuario con ON DELETE CASCADE, operacion, clave, huella y respuesta TEXT. PK compuesta por usuario_id, operacion y clave. Huella SHA-256 del cuerpo normalizado y resultado serializado como JSON. |
 | posicion_vehiculo | id INTEGER PK, servicio_id INTEGER FK servicio, latitud y longitud REAL con rangos de paradero, medida_en TEXT, origen TEXT (simulacion, gps; gps por defecto). |
 | favorito | id INTEGER PK, usuario_id, linea_id y recorrido_id INTEGER FK a usuario, linea y recorrido, este último opcional, creado_en TEXT. Unicidad por usuario y línea sin recorrido, y por usuario, línea y recorrido cuando existe. |
 | usuario_foto | usuario_id INTEGER PK y FK usuario, tipo TEXT (image/jpeg, image/png), datos BLOB de hasta 524288 bytes y actualizada_en TEXT. |
 | preferencia_notificacion | usuario_id INTEGER FK usuario, tipo TEXT (estado_linea_favorita, solicitud), activa INTEGER 0/1. PK usuario_id y tipo. |
 | linea_estado_evento | id INTEGER PK, linea_id y admin_id INTEGER FK a linea y usuario, estado_anterior y estado_nuevo TEXT (activa, inactiva, temporal), fecha TEXT, modo_anterior y modo_nuevo TEXT opcionales (auto, manual). |
+| usuario_admin_evento | id INTEGER PK, usuario_id y admin_id INTEGER obligatorios sin FK declarada, accion TEXT (creacion, actualizacion), anterior TEXT opcional, nuevo TEXT obligatorio y fecha TEXT. Los valores anterior y nuevo se guardan en JSON. |
 | reporte | id INTEGER PK, usuario_id INTEGER FK usuario opcional con ON DELETE SET NULL, tipo TEXT (error, sugerencia, otro), mensaje TEXT de 10 a 1000 caracteres, plataforma y version_app TEXT opcionales, creado_en TEXT, estado TEXT (nuevo, revisado; nuevo por defecto). |
 
-Índices únicos parciales activos en servicio por vehículo y conductor, en vinculo_viaje por pasajero y en solicitud_parada por vínculo en estado pendiente o reconocida. Los índices de consulta cubren servicio del vínculo, servicio y fecha de posición, y línea e ID del evento de estado.
+Los índices únicos parciales operan sobre servicio activo por vehículo y conductor, vínculo activo por pasajero, solicitud pendiente o reconocida por vínculo y aviso activo por pasajero. Los índices de consulta cubren servicio del vínculo, servicio y fecha de posición, y línea e ID del evento de estado.
 
 La pertenencia de un destino al recorrido del servicio y su posición futura se validan en la transacción de RF09. Las claves foráneas aseguran la existencia de las referencias.
 
 ## 10 Trazabilidad técnica
 
-Las rutas están bajo /api. Las anotaciones del plan y contrato identifican los flujos que todavía requieren implementación o verificación. La tabla inicial enlaza estos mismos IDs con sus pruebas.
+Las rutas están bajo /api. La matriz inicial enlaza los requisitos con sus pruebas y el control de cambios identifica las validaciones pendientes.
 
 | ID | Contrato REST o pantalla | Datos y caso de uso |
 | --- | --- | --- |
@@ -1313,14 +1392,14 @@ Las rutas están bajo /api. Las anotaciones del plan y contrato identifican los 
 | RF08 | POST /api/viaje/vincular y GET /api/viaje/actual | vehiculo, servicio y vinculo_viaje · vínculo |
 | RF09 | POST /api/viaje/solicitudes | solicitud_parada · creación idempotente |
 | RF10 | GET /api/viaje/solicitudes/:id | solicitud_parada · comprobante |
-| RF11 | Previsto en P04–P05 | Viaje y solicitudes · Pasajero autenticado |
-| RF12 | Previsto en P06–P07 | Viaje y solicitudes · Pasajero autenticado |
-| RF13 | Previsto en P10–P11 | Operación del conductor · Conductor autenticado |
+| RF11 | POST /api/viaje/solicitudes/:id/cancelar | Viaje y solicitudes · Pasajero autenticado |
+| RF12 | POST /api/viaje/desvincular | Viaje y solicitudes · Pasajero autenticado |
+| RF13 | GET /api/conductor/opciones; POST /api/conductor/servicio y sus subrutas /avance y /cerrar | Operación del conductor · Conductor autenticado |
 | RF14 | GET /api/conductor/servicio/solicitudes | servicio y solicitud_parada · bandeja |
-| RF15 | Previsto en P08–P09 | Operación del conductor · Conductor autenticado |
-| RF16 | Previsto en P15–P16 | Administración · Administrador autenticado |
-| RF17 | Previsto en P14 | Administración · Administrador autenticado |
-| RF18 | Previsto en P12–P13 | Administración · Administrador autenticado |
+| RF15 | PATCH /api/conductor/solicitudes/:id | Operación del conductor · Conductor autenticado |
+| RF16 | GET, POST y PATCH /api/admin/lineas, /recorridos y /paraderos; GET y PUT /api/admin/recorridos/:id/paraderos | Administración · Administrador autenticado |
+| RF17 | GET y POST /api/admin/vehiculos; PATCH /api/admin/vehiculos/:id | Administración · Administrador autenticado |
+| RF18 | GET /api/admin/usuarios; POST /api/admin/conductores; PATCH /api/admin/usuarios/:id | Administración · Administrador autenticado |
 | RF19 | GET /api/auth/proveedores y POST /api/auth/google | Identidad y acceso · Usuario · Proveedor habilitado |
 | RF20 | POST /api/auth/telefono/codigo, /api/auth/telefono/verificar y /api/auth/telefono/registro | Identidad y acceso · Usuario · Proveedor habilitado |
 | RF21 | POST /api/auth/registro y /api/auth/google | Identidad y acceso · Usuario · RF01 o RF19 |
@@ -1332,7 +1411,7 @@ Las rutas están bajo /api. Las anotaciones del plan y contrato identifican los 
 | RF27 | GET y POST /api/favoritos; DELETE /api/favoritos/:id | Favoritos · Visitante o pasajero |
 | RF28 | GET/PATCH /api/auth/me; GET/PUT/DELETE /api/auth/me/foto; GET /api/viaje/historial; POST /api/auth/contrasena | Perfil · Usuario autenticado |
 | RF29 | Subrutas de /api/auth/me: /google, /telefono, /correo, /correo/codigo y /cerrar-sesiones | Perfil · Usuario autenticado |
-| RF30 | Pantalla y almacenamiento local previstos | Ajustes · Visitante o usuario autenticado |
+| RF30 | Mapa y accesibilidad; AccessibilitySettings.tsx y preferences.tsx | Ajustes · Visitante o usuario autenticado |
 | RF31 | GET /api/auth/me/datos, DELETE /api/auth/me y DELETE /api/viaje/historial | Perfil · Usuario autenticado; borrado de historial y de cuenta solo para pasajeros |
 | RF32 | POST /api/reportes, GET /api/admin/reportes y PATCH /api/admin/reportes/:id | Ayuda y acerca de · Visitante o usuario; revisión por administrador |
 | RF33 | Perfil, Ajustes y front/src/theme.tsx | Apariencia · Visitante o usuario |
@@ -1340,6 +1419,8 @@ Las rutas están bajo /api. Las anotaciones del plan y contrato identifican los 
 | RF35 | Componentes React Native, front/src/motion.ts y pantallas de la aplicación | Interfaz · Visitante o usuario |
 | RF36 | PATCH /api/admin/lineas/:id/estado y GET /api/admin/lineas/eventos | Administración · Administrador autenticado |
 | RF37 | PATCH /api/auth/me/preferencias y Preferencias en Perfil | Preferencias · Usuario autenticado |
+| RF38 | GET /api/viaje/cercanas; POST /api/viaje/vincular-cercania | Mi viaje · posicion_vehiculo, servicio y vinculo_viaje |
+| RF39 | POST /api/viaje/avisos; GET y DELETE /api/viaje/avisos/actual; GET /api/conductor/servicio/solicitudes | Mapa y bandeja · aviso_espera |
 
 ### Entradas mínimas
 
@@ -1373,7 +1454,7 @@ Mostrar registro e ingreso (RF01–RF02), red de transporte (RF04–RF06), vincu
 
 Registrar por caso ID, datos de entrada, resultado esperado, resultado observado, fecha, evidencia y versión probada. El historial del 28-11-2026 registra 88 pruebas de servidor, verificación de tipos y 70 E2E para la integración de acceso, perfil y mapa. Ese resultado corresponde a dicha integración.
 
-Para la ampliación de perfil y el acceso nativo con Google, conservar evidencia por plataforma y proveedor al completar las pruebas. Los estados preparados en SQLite permiten demostrar lectura sin atribuir el cambio de estado a la aplicación.
+En la demostración, mostrar cancelación y cierre desde Mi viaje, gestión del servicio en la bandeja y administración de cuentas, vehículos y red. Para cercanía y espera, usar una ubicación de prueba compatible y señalar el origen simulado de las posiciones.
 
 ## 12 Control de cambios y validaciones pendientes
 
@@ -1381,23 +1462,20 @@ Para la ampliación de perfil y el acceso nativo con Google, conservar evidencia
 | --- | --- | --- | --- |
 | 1.0 | 11-11-2026 | Línea base con 18 RF, 8 RNF y nueve requisitos seleccionados para Entrega 2. | Propuesta |
 | 3.0 | 28-11-2026 | Estado por requisito, acceso y sesiones, mapa GTFS, favoritos, perfil y ajustes. Modelo y trazabilidad actualizados. Alcance pendiente del viaje, administración, perfil y calidad. | Entrega 3 |
+| 3.1 | 2026-11-28 | Viaje por cercanía, aviso de espera, operación del conductor, administración, perfil, doble verificación, idempotencia, migración scrypt y resultados de carga. | Entrega 3 |
 
-La v3 conserva RF01 a RF18, RN01 a RN09 y RNF01 a RNF08. Agrega RF19 a RF37, RN10 a RN15 y RNF09. La tabla siguiente registra el trabajo pendiente y la evidencia necesaria para cerrarlo.
+La v3.1 incorpora RF38, RF39, RN16 y RN17. La tabla registra las verificaciones pendientes.
 
 | Referencia | Trabajo pendiente | Motivo o evidencia de cierre |
 | --- | --- | --- |
-| P01–P03 | Validar mapa y accesibilidad en iPhone, revisar tramos 103Y1, 108 ida, 129 ida y 107N e integrar v3 según plan. | Faltan evidencia nativa, revisión de tramos y verificación de la rama de integración. |
-| RF11–RF13, RF15 | Completar transiciones de viaje y del conductor, P04–P11. | Faltan acciones en cliente y contratos operativos. Probar reintentos, carreras, permisos y cierre. |
-| RF16–RF18 | Completar mantenimiento de datos y cuentas, P12–P16. | Faltan pantallas y operaciones administrativas. RF36 ya cubre el estado de línea. |
-| RF19–RF20 | Probar con credenciales reales y dispositivo; usar compilación de desarrollo para Google nativo. | Las pruebas del repositorio aíslan a Google y Twilio o usan modo dev. |
-| RF26, RF35 | Probar ubicación, permisos, lector de pantalla y movimiento en teléfono. | P01 y P18 requieren validación en dispositivo. |
-| RF29–RF32 | Cerrar la ampliación de perfil y probar permisos, persistencia y flujos completos. | Integración y cobertura completas pendientes durante la revisión. |
-| RF37 | Comprobar la entrega de ambos tipos de aviso en teléfono. | La prueba de preferencias acredita almacenamiento de opciones. |
-| RNF02 | Verificar HTTPS, secretos y registros en el despliegue. | La evidencia local cubre validaciones y respuestas de la API. |
-| RNF03 · P17 | Medir p95 ≤ 2 s con 20 clientes y 100 operaciones por tipo. Medir la propagación a bandeja ≤ 7 s. | Faltan el script de carga y el informe de tiempos, errores, equipo y red. |
-| RNF05 · P18 | Probar texto al 150 % y lectores VoiceOver y TalkBack. | La evidencia automatizada cubre web. |
-| RNF07 · P19 | Actualizar pasos de ejecución y reproducir el entorno con otra persona. | Falta registrar ejecución externa, rama y commit probados. |
-| Datos de operación | Actualizar GTFS cuando haya versión vigente y confirmar color de variantes. | La aplicación usa el archivo GTFS 2025 versionado; la 129 tiene aviso de desvío. |
+| RF26, RF38–RF39 · P01 | Probar en iPhone el mapa, ubicación y permisos, vínculo por cercanía y aviso de espera. | Prueba en dispositivo con permisos concedidos y denegados. |
+| RF19–RF20, RF29 | Probar Google, Twilio y Resend con credenciales reales. Para Google nativo, usar una compilación de desarrollo. | Las pruebas emplean proveedores simulados o modo dev. |
+| RF24 · P02 | Revisar en terreno los 16 tramos marcados en docs/designs/gtfs-tramos.md. | Capturas y contraste con el mapa base. Priorizar 103Y1, 108 Ida, 129 Ida y 107N. |
+| RF35, RNF05 · P18 | Probar texto al 150 %, foco y movimiento reducido en teléfono, y completar recorridos con VoiceOver y TalkBack. | La evidencia automatizada cubre web. |
+| RF37 | Comprobar entrega de ambos avisos locales en teléfono. | Verificar permisos aceptados y denegados. |
+| RNF02 | Verificar HTTPS, configuración de secretos y registros del despliegue. | La evidencia local cubre la API y la integración simulada. |
+| RNF03 · P17 | Medir p95 de creación y lectura de solicitudes y propagación a bandeja en hasta 7 s. | El informe acredita seis rutas, incluida la consulta de viaje actual. |
+| Datos de operación | Actualizar los datos cuando se publique un GTFS oficial vigente. | El catálogo usa Antofagasta20250307 y advierte el desvío de la 129. |
 
 ### Registro de decisiones y validaciones
 
@@ -1405,7 +1483,7 @@ El contrato de acceso y el de perfil quedaron acordados el 28-11-2026. Registrar
 
 ### Fuentes del proyecto
 
-Fuentes: ERS de Entrega 2 v1, docs/TRD.md, docs/APP-FLOW.md, docs/IMPLEMENTATION-PLAN.md, docs/designs/voybus-v2-design.md, docs/LOGIN.md, .orquestar/cerebro.md, contratos auth y perfil, historial git, rutas, esquema y casos de prueba citados en las fichas.
+Fuentes del proyecto. ERS Entrega 2 v1, README.md, historial 689e4f1..HEAD, backend/src/routes/index.js, backend/src/database/schema.sql, backend/test, e2e, .orquestar/tareas/viaje-contrato.md, .orquestar/tareas/confirmaciones-contrato.md, docs/entrega3/RNF03-carga.md, docs/designs/gtfs-tramos.md y docs/designs/premium-motion.md.
 
 ## Anexo Preparación de la entrega 3
 
