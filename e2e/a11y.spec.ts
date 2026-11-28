@@ -33,7 +33,7 @@ test('390px controls have 48px targets across passenger forms and screens', asyn
   if (await code.isVisible()) { await code.fill('BUS001'); await page.getByRole('button', { name: 'Vincular vehículo', exact: true }).click(); }
   await expect(page.getByRole('radiogroup')).toBeVisible(); await targets(page);
   await page.getByRole('button', { name: /^Perfil:/ }).click(); await targets(page);
-  for (const section of ['Mi perfil', 'Preferencias', 'Seguridad']) { await page.getByRole('button', { name: section, exact: true }).click(); await targets(page); }
+  for (const section of ['Editar perfil', 'Preferencias', 'Seguridad']) { await page.getByRole('button', { name: section, exact: true }).click(); await targets(page); await page.getByRole('button', { name: 'Volver', exact: true }).click(); }
 });
 
 test('195px layout has no horizontal overflow in Lines, My trip and Profile', async ({ page }, info) => {
