@@ -37,6 +37,10 @@ module.exports = {
     authToken: process.env.TWILIO_AUTH_TOKEN?.trim(),
     serviceSid: process.env.TWILIO_VERIFY_SERVICE_SID?.trim(),
   },
+  resend: {
+    apiKey: process.env.RESEND_API_KEY?.trim(),
+    from: process.env.MAIL_FROM?.trim(),
+  },
   simularGps: process.env.SIMULAR_GPS === "true",
   origins: (
     process.env.WEB_ORIGINS || "http://localhost:8081,http://127.0.0.1:8081"

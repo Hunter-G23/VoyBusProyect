@@ -34,15 +34,68 @@ function hash(code) {
   return createHash("sha256").update(code).digest();
 }
 
+function verificationCodes() {
+  const challenges = new Map();
+  const sendsByDestination = new Map();
+  const sendsByIp = new Map();
+  const busy = new Set();
+  let nextCleanup = 0;
+
+  function reserveSend(destination, ip, key = destination) {
+    const now = Date.now();
+    if (now >= nextCleanup) {
+      for (const sends of [sendsByDestination, sendsByIp])
+        for (const [key, times] of sends)
+          if (times.at(-1) <= now - hour) sends.delete(key);
+      for (const [number, challenge] of challenges)
+        if (challenge.expires <= now) challenges.delete(number);
+      nextCleanup = now + 60_000;
+    }
+    const byDestination = (sendsByDestination.get(destination) || []).filter(
+      (t) => t > now - hour,
+    );
+    const byIp = (sendsByIp.get(ip) || []).filter((t) => t > now - hour);
+    if (
+      busy.has(key) ||
+      byDestination.length >= 5 ||
+      byDestination.at(-1) > now - 30_000 ||
+      byIp.length >= 20
+    )
+      tooManyAttempts();
+    sendsByDestination.set(destination, [...byDestination, now]);
+    sendsByIp.set(ip, [...byIp, now]);
+  }
+
+  function beginVerification(key, code) {
+    const challenge = challenges.get(key);
+    if (
+      !challenge ||
+      challenge.expires <= Date.now() ||
+      challenge.attempts >= 5 ||
+      busy.has(key)
+    )
+      invalidCode();
+    challenge.attempts++;
+    if (typeof code !== "string" || !/^\d{4,10}$/.test(code)) invalidCode();
+    if (challenge.digest && !timingSafeEqual(hash(code), challenge.digest))
+      invalidCode();
+    return challenge;
+  }
+
+  function createCode(expires) {
+    const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+    return { code, challenge: { digest: hash(code), expires, attempts: 0 } };
+  }
+
+  return { challenges, busy, reserveSend, beginVerification, createCode };
+}
+
 function phoneService(config) {
   const { accountSid, authToken, serviceSid } = config.twilio || {};
   const twilio = accountSid && authToken && serviceSid;
   const mode = twilio ? "twilio" : config.production ? null : "dev";
-  const challenges = new Map();
-  const sendsByPhone = new Map();
-  const sendsByIp = new Map();
-  const busy = new Set();
-  let nextCleanup = 0;
+  const { challenges, busy, reserveSend, beginVerification, createCode } =
+    verificationCodes();
 
   function requireMode() {
     if (!mode)
@@ -51,31 +104,6 @@ function phoneService(config) {
         "TELEFONO_NO_CONFIGURADO",
         "El inicio por teléfono no está disponible.",
       );
-  }
-
-  function reserveSend(phone, ip) {
-    const now = Date.now();
-    if (now >= nextCleanup) {
-      for (const sends of [sendsByPhone, sendsByIp])
-        for (const [key, times] of sends)
-          if (times.at(-1) <= now - hour) sends.delete(key);
-      for (const [number, challenge] of challenges)
-        if (challenge.expires <= now) challenges.delete(number);
-      nextCleanup = now + 60_000;
-    }
-    const byPhone = (sendsByPhone.get(phone) || []).filter(
-      (t) => t > now - hour,
-    );
-    const byIp = (sendsByIp.get(ip) || []).filter((t) => t > now - hour);
-    if (
-      busy.has(phone) ||
-      byPhone.length >= 5 ||
-      byPhone.at(-1) > now - 30_000 ||
-      byIp.length >= 20
-    )
-      tooManyAttempts();
-    sendsByPhone.set(phone, [...byPhone, now]);
-    sendsByIp.set(ip, [...byIp, now]);
   }
 
   async function verifyRequest(path, fields) {
@@ -108,8 +136,8 @@ function phoneService(config) {
       reserveSend(phone, ip);
       const expires = Date.now() + lifetime * 1000;
       if (mode === "dev") {
-        const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-        challenges.set(phone, { digest: hash(code), expires, attempts: 0 });
+        const { code, challenge } = createCode(expires);
+        challenges.set(phone, challenge);
         console.log(`[VoyBus dev] código SMS para ${phone}: ${code}`);
       } else {
         busy.add(phone);
@@ -133,19 +161,8 @@ function phoneService(config) {
     async verify(value, code) {
       requireMode();
       const phone = phoneField(value);
-      const challenge = challenges.get(phone);
-      if (
-        !challenge ||
-        challenge.expires <= Date.now() ||
-        challenge.attempts >= 5 ||
-        busy.has(phone)
-      )
-        invalidCode();
-      challenge.attempts++;
-      if (typeof code !== "string" || !/^\d{4,10}$/.test(code)) invalidCode();
-      if (mode === "dev") {
-        if (!timingSafeEqual(hash(code), challenge.digest)) invalidCode();
-      } else {
+      const challenge = beginVerification(phone, code);
+      if (mode === "twilio") {
         busy.add(phone);
         try {
           const { response, data } = await verifyRequest("VerificationCheck", {
@@ -170,4 +187,4 @@ function phoneService(config) {
   };
 }
 
-module.exports = { normalizePhone, phoneService };
+module.exports = { normalizePhone, phoneService, verificationCodes, lifetime };

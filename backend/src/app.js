@@ -9,6 +9,7 @@ const { viajeService } = require("./services/viaje");
 const { conductorService } = require("./services/conductor");
 const { favoritosService } = require("./services/favoritos");
 const { adminService } = require("./services/admin");
+const { reportesService } = require("./services/reportes");
 const { controllers } = require("./controllers");
 const { routes, photoRoutes } = require("./routes");
 function createApp(db, config, now = () => new Date(), verifyGoogle) {
@@ -24,6 +25,7 @@ function createApp(db, config, now = () => new Date(), verifyGoogle) {
     conductor: conductorService(db),
     favoritos: favoritosService(db, visible),
     admin: adminService(db, visible),
+    reportes: reportesService(db),
   };
   const controller = controllers(services, config);
   app.use((req, res, next) => {
@@ -95,6 +97,8 @@ function createApp(db, config, now = () => new Date(), verifyGoogle) {
           "GOOGLE_NO_CONFIGURADO",
           "TELEFONO_NO_CONFIGURADO",
           "SMS_NO_DISPONIBLE",
+          "CORREO_NO_CONFIGURADO",
+          "CORREO_NO_DISPONIBLE",
         ].includes(error.codigo));
     if (status >= 500) console.error("Error interno en", req.method, req.path); // No bodies, secrets or tokens.
     res.status(status).json({

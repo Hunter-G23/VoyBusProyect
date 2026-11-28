@@ -4,6 +4,7 @@ const { fail } = require("../utils/errors");
 const { transaction } = require("../database/db");
 const { sessionDuration, signSession } = require("./session");
 const { phoneService, normalizePhone } = require("./auth-phone");
+const { emailService } = require("./auth-email");
 const dummyHash = bcrypt.hashSync("credenciales-ficticias-de-comparacion", 12);
 function normalizeEmail(value) {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -62,6 +63,7 @@ function authService(db, repo, config, verifyGoogle = verifyGoogleIdToken) {
   );
   const audiences = Object.values(google);
   const phone = phoneService(config);
+  const email = emailService(config);
   function userByPhone(telefono) {
     return db
       .prepare("SELECT id,activo FROM usuario WHERE telefono=?")
@@ -72,6 +74,53 @@ function authService(db, repo, config, verifyGoogle = verifyGoogleIdToken) {
     const token = signSession(usuario, version, config.jwtSecret);
     return { token, usuario, expira_en: sessionDuration(usuario.rol) };
   }
+  function revokeSessions(id) {
+    db.prepare(
+      "UPDATE usuario SET sesion_version=sesion_version+1 WHERE id=?",
+    ).run(id);
+  }
+  function assertCurrent(id, version) {
+    const user = db.prepare("SELECT * FROM usuario WHERE id=?").get(id);
+    if (!user?.activo || user.sesion_version !== version)
+      fail(401, "SESION_INVALIDA", "Tu sesión cambió. Vuelve a ingresar.");
+    return user;
+  }
+  function lastMethod() {
+    fail(409, "ULTIMO_METODO", "Conserva al menos un método de acceso.");
+  }
+  function availableEmail(id, value) {
+    const correo = normalizeEmail(value);
+    if (!isValidEmail(correo)) check({ correo: "Escribe un correo válido." });
+    const owner = repo.userByEmail(correo);
+    if (owner && owner.id !== id)
+      fail(409, "CORREO_REGISTRADO", "Este correo ya tiene una cuenta.");
+    return correo;
+  }
+  async function googleClaims(body) {
+    if (!audiences.length)
+      fail(503, "GOOGLE_NO_CONFIGURADO", "Google no está disponible.");
+    if (typeof body.id_token !== "string" || !body.id_token) invalidGoogle();
+    let claims;
+    try {
+      claims = await verifyGoogle({
+        idToken: body.id_token,
+        audience: audiences,
+      });
+    } catch {
+      invalidGoogle();
+    }
+    const correo = normalizeEmail(claims?.email);
+    const sub = claims?.sub;
+    if (
+      claims?.email_verified !== true ||
+      typeof sub !== "string" ||
+      !sub ||
+      !isValidEmail(correo)
+    )
+      invalidGoogle();
+    return { correo, sub, name: claims.name };
+  }
+
   return {
     providers() {
       return {
@@ -80,28 +129,7 @@ function authService(db, repo, config, verifyGoogle = verifyGoogleIdToken) {
       };
     },
     async google(body) {
-      if (!audiences.length)
-        fail(503, "GOOGLE_NO_CONFIGURADO", "Google no está disponible.");
-      if (typeof body.id_token !== "string" || !body.id_token) invalidGoogle();
-      let claims;
-      try {
-        claims = await verifyGoogle({
-          idToken: body.id_token,
-          audience: audiences,
-        });
-      } catch {
-        invalidGoogle();
-      }
-      const correo = normalizeEmail(claims?.email);
-      const sub = claims?.sub;
-      if (
-        claims?.email_verified !== true ||
-        typeof sub !== "string" ||
-        !sub ||
-        !isValidEmail(correo)
-      )
-        invalidGoogle();
-
+      const { correo, sub, name: googleName } = await googleClaims(body);
       return transaction(db, () => {
         const linked = db
           .prepare("SELECT id,activo FROM usuario WHERE google_sub=?")
@@ -113,11 +141,11 @@ function authService(db, repo, config, verifyGoogle = verifyGoogleIdToken) {
         const existing = repo.userByEmail(correo);
         if (existing) {
           if (!existing.activo) invalidCredentials();
-          if (existing.google_sub !== null)
+          if (existing.google_sub !== null || !existing.google_auto_link)
             fail(
               409,
               "CUENTA_GOOGLE_DISTINTA",
-              "El correo está vinculado a otra cuenta de Google.",
+              "Inicia sesión con un método de la cuenta para vincular Google.",
             );
           db.prepare(
             "UPDATE usuario SET google_sub=?,password_hash=NULL,sesion_version=sesion_version+1 WHERE id=?",
@@ -125,8 +153,8 @@ function authService(db, repo, config, verifyGoogle = verifyGoogleIdToken) {
           return { ...session(existing.id), nuevo: false, vinculada: true };
         }
         const name =
-          typeof claims.name === "string"
-            ? claims.name.trim().slice(0, 80).trimEnd()
+          typeof googleName === "string"
+            ? googleName.trim().slice(0, 80).trimEnd()
             : "";
         const nombre =
           name.length >= 2 ? name : correo.split("@")[0].slice(0, 80);
@@ -140,6 +168,90 @@ function authService(db, repo, config, verifyGoogle = verifyGoogleIdToken) {
           nuevo: true,
           vinculada: false,
         };
+      });
+    },
+    async linkGoogle(id, body) {
+      const version = repo.sessionVersion(id);
+      const { sub } = await googleClaims(body);
+      return transaction(db, () => {
+        assertCurrent(id, version);
+        const owner = db
+          .prepare("SELECT id FROM usuario WHERE google_sub=?")
+          .get(sub);
+        if (owner && owner.id !== id)
+          fail(
+            409,
+            "GOOGLE_EN_USO",
+            "Esta cuenta de Google ya está vinculada.",
+          );
+        db.prepare(
+          "UPDATE usuario SET google_sub=?,google_auto_link=0 WHERE id=?",
+        ).run(sub, id);
+        return repo.userById(id);
+      });
+    },
+    unlinkGoogle(id) {
+      return transaction(db, () => {
+        const user = repo.userById(id);
+        if (
+          user.google &&
+          !user.telefono &&
+          !(user.correo && user.tiene_contrasena)
+        )
+          lastMethod();
+        db.prepare(
+          "UPDATE usuario SET google_sub=NULL,google_auto_link=0 WHERE id=?",
+        ).run(id);
+        return repo.userById(id);
+      });
+    },
+    async linkPhone(id, body) {
+      const version = repo.sessionVersion(id);
+      const registered = (telefono) => {
+        const owner = userByPhone(telefono);
+        if (owner && owner.id !== id)
+          fail(
+            409,
+            "TELEFONO_REGISTRADO",
+            "Este teléfono ya tiene una cuenta.",
+          );
+      };
+      registered(normalizePhone(body.telefono) || null);
+      const telefono = await phone.verify(body.telefono, body.codigo);
+      return transaction(db, () => {
+        assertCurrent(id, version);
+        registered(telefono);
+        db.prepare("UPDATE usuario SET telefono=? WHERE id=?").run(
+          telefono,
+          id,
+        );
+        return repo.userById(id);
+      });
+    },
+    unlinkPhone(id) {
+      return transaction(db, () => {
+        const user = repo.userById(id);
+        if (
+          user.telefono &&
+          !user.google &&
+          !(user.correo && user.tiene_contrasena)
+        )
+          lastMethod();
+        db.prepare("UPDATE usuario SET telefono=NULL WHERE id=?").run(id);
+        return repo.userById(id);
+      });
+    },
+    emailCode(id, body, ip) {
+      return email.send(id, availableEmail(id, body.correo), ip);
+    },
+    changeEmail(id, body) {
+      return transaction(db, () => {
+        const correo = availableEmail(id, body.correo);
+        email.verify(id, correo, body.codigo);
+        db.prepare(
+          "UPDATE usuario SET correo=?,google_auto_link=0 WHERE id=?",
+        ).run(correo, id);
+        return repo.userById(id);
       });
     },
     phoneCode(body, ip) {
@@ -243,10 +355,52 @@ function authService(db, repo, config, verifyGoogle = verifyGoogleIdToken) {
         invalidCredentials();
       return session(user.id, current.sesion_version);
     },
-    logout(id) {
-      db.prepare(
-        "UPDATE usuario SET sesion_version=sesion_version+1 WHERE id=?",
-      ).run(id);
+    logout: revokeSessions,
+    closeSessions(id) {
+      return transaction(db, () => {
+        revokeSessions(id);
+        return session(id);
+      });
+    },
+    async deleteAccount(id, body) {
+      if (body.confirmacion !== "ELIMINAR")
+        check({ confirmacion: 'Escribe "ELIMINAR" para continuar.' });
+      const version = repo.sessionVersion(id);
+      const user = assertCurrent(id, version);
+      if (user.password_hash) {
+        const password = body.contrasena;
+        if (
+          typeof password !== "string" ||
+          Buffer.byteLength(password) > 72 ||
+          !(await bcrypt.compare(password, user.password_hash))
+        )
+          fail(401, "CONTRASENA_INCORRECTA", "La contraseña no es correcta.");
+      }
+      transaction(db, () => {
+        const current = assertCurrent(id, version);
+        if (current.rol !== "pasajero")
+          fail(
+            403,
+            "ACCESO_DENEGADO",
+            "Solo los pasajeros pueden eliminar su cuenta.",
+          );
+        if (repo.activeLink(id) || repo.hasActiveRequest(id))
+          fail(
+            409,
+            "VIAJE_ACTIVO",
+            "Finaliza tu viaje o solicitud para eliminar la cuenta.",
+          );
+        repo.deleteHistory(id);
+        db.prepare("DELETE FROM favorito WHERE usuario_id=?").run(id);
+        db.prepare("DELETE FROM usuario_foto WHERE usuario_id=?").run(id);
+        db.prepare(
+          "DELETE FROM preferencia_notificacion WHERE usuario_id=?",
+        ).run(id);
+        db.prepare(
+          "UPDATE evento_solicitud SET actor_id=NULL WHERE actor_id=?",
+        ).run(id);
+        db.prepare("DELETE FROM usuario WHERE id=?").run(id);
+      });
     },
     update(id, body) {
       const errors = {};

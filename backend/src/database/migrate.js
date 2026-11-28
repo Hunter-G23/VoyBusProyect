@@ -33,29 +33,44 @@ function migrateSchema(db) {
       "TEXT NOT NULL DEFAULT 'es' CHECK(idioma IN ('es','en'))",
     );
     const columns = new Map(
-      db.prepare("PRAGMA table_info(usuario)").all().map((c) => [c.name, c]),
+      db
+        .prepare("PRAGMA table_info(usuario)")
+        .all()
+        .map((c) => [c.name, c]),
     );
+    const userTable = db
+      .prepare("SELECT sql FROM sqlite_schema WHERE name='usuario'")
+      .get();
     if (
       columns.get("correo").notnull ||
       columns.get("password_hash").notnull ||
       !columns.has("telefono") ||
-      !columns.has("google_sub")
+      !columns.has("google_sub") ||
+      !/\bAUTOINCREMENT\b/i.test(userTable.sql)
     ) {
       const userSchema = schema
         .match(/CREATE TABLE IF NOT EXISTS usuario \([^;]+;/)[0]
         .replace("IF NOT EXISTS usuario", "usuario_nuevo");
       db.exec(`${userSchema}
         INSERT INTO usuario_nuevo
-          (id,nombre,correo,password_hash,rol,activo,creado_en,sesion_version,idioma,telefono,google_sub)
+          (id,nombre,correo,password_hash,rol,activo,creado_en,sesion_version,idioma,telefono,google_sub,google_auto_link)
         SELECT id,nombre,correo,password_hash,rol,activo,creado_en,sesion_version,idioma,
           ${columns.has("telefono") ? "telefono" : "NULL"},
-          ${columns.has("google_sub") ? "google_sub" : "NULL"}
+          ${columns.has("google_sub") ? "google_sub" : "NULL"},
+          ${columns.has("google_auto_link") ? "google_auto_link" : "1"}
         FROM usuario;
         DROP TABLE usuario;
         ALTER TABLE usuario_nuevo RENAME TO usuario;`);
       if (db.prepare("PRAGMA foreign_key_check").get())
-        throw new Error("La migración de usuario encontró referencias inválidas.");
+        throw new Error(
+          "La migración de usuario encontró referencias inválidas.",
+        );
     }
+    add(
+      "usuario",
+      "google_auto_link",
+      "INTEGER NOT NULL DEFAULT 1 CHECK(google_auto_link IN (0,1))",
+    );
     add("linea", "color", "TEXT");
     add("linea", "color_texto", "TEXT");
     add(

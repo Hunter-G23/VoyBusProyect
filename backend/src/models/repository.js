@@ -69,6 +69,30 @@ function repository(db) {
           "SELECT id FROM solicitud_parada WHERE vinculo_id=? AND estado IN ('pendiente','reconocida')",
         )
         .get(linkId),
+    hasActiveRequest: (userId) =>
+      db
+        .prepare(
+          `SELECT 1 FROM solicitud_parada s JOIN vinculo_viaje v ON v.id=s.vinculo_id
+        WHERE v.pasajero_id=? AND s.estado IN ('pendiente','reconocida') LIMIT 1`,
+        )
+        .get(userId) !== undefined,
+    deleteHistory(userId) {
+      const closedRequests = `SELECT s.id FROM solicitud_parada s JOIN vinculo_viaje v ON v.id=s.vinculo_id
+        WHERE v.pasajero_id=? AND s.estado IN ('atendida','cancelada','expirada')`;
+      db.prepare(
+        `DELETE FROM evento_solicitud WHERE solicitud_id IN (${closedRequests})`,
+      ).run(userId);
+      const requests = db
+        .prepare(`DELETE FROM solicitud_parada WHERE id IN (${closedRequests})`)
+        .run(userId);
+      const links = db
+        .prepare(
+          `DELETE FROM vinculo_viaje WHERE pasajero_id=? AND estado='cerrado'
+        AND NOT EXISTS (SELECT 1 FROM solicitud_parada WHERE vinculo_id=vinculo_viaje.id)`,
+        )
+        .run(userId);
+      return requests.changes + links.changes;
+    },
     request: (id, userId) =>
       db
         .prepare(

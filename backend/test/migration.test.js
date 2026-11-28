@@ -44,6 +44,7 @@ test("v2 migra las tablas anteriores sin perder filas y puede repetirse", () => 
         idioma: "es",
         telefono: null,
         google_sub: null,
+        google_auto_link: 1,
       },
     );
     assert.equal(

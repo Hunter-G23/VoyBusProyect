@@ -14,6 +14,7 @@ function routes(controller, repo, config) {
   const router = Router();
   const auth = authenticate(repo, config);
   const passenger = requireRole("pasajero");
+  const admin = requireRole("administrador");
   router.post("/auth/registro", controller.register);
   router.post("/auth/login", controller.login);
   router.get("/auth/proveedores", controller.providers);
@@ -27,6 +28,15 @@ function routes(controller, repo, config) {
   router.post("/auth/logout", optionalSession, controller.logout);
   router.get("/auth/me", auth, controller.me);
   router.patch("/auth/me", auth, controller.updateMe);
+  router.delete("/auth/me", auth, passenger, controller.deleteAccount);
+  router.post("/auth/me/google", auth, controller.linkGoogle);
+  router.delete("/auth/me/google", auth, controller.unlinkGoogle);
+  router.post("/auth/me/telefono", auth, controller.linkPhone);
+  router.delete("/auth/me/telefono", auth, controller.unlinkPhone);
+  router.post("/auth/me/correo/codigo", auth, controller.emailCode);
+  router.post("/auth/me/correo", auth, controller.changeEmail);
+  router.post("/auth/me/cerrar-sesiones", auth, controller.closeSessions);
+  router.get("/auth/me/datos", auth, controller.exportData);
   router.post("/auth/contrasena", auth, controller.password);
   router.get("/auth/me/foto", auth, controller.photo);
   router.delete("/auth/me/foto", auth, controller.deletePhoto);
@@ -35,6 +45,10 @@ function routes(controller, repo, config) {
   router.post("/favoritos", auth, passenger, controller.createFavorite);
   router.delete("/favoritos/:id", auth, passenger, controller.deleteFavorite);
   router.get("/viaje/historial", auth, passenger, controller.history);
+  router.delete("/viaje/historial", auth, passenger, controller.deleteHistory);
+  router.post("/reportes", optionalSession, controller.createReport);
+  router.get("/admin/reportes", auth, admin, controller.reports);
+  router.patch("/admin/reportes/:id", auth, admin, controller.updateReport);
   router.patch(
     "/admin/lineas/:id/estado",
     auth,

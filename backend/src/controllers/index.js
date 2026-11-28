@@ -50,6 +50,56 @@ function controllers(services, config) {
     me: (req, res) => res.json({ usuario: req.user }),
     updateMe: (req, res) =>
       res.json({ usuario: services.auth.update(req.user.id, req.body) }),
+    linkGoogle: asyncAction(async (req, res) =>
+      res.json({
+        usuario: await services.auth.linkGoogle(req.user.id, req.body),
+      }),
+    ),
+    unlinkGoogle: (req, res) =>
+      res.json({ usuario: services.auth.unlinkGoogle(req.user.id) }),
+    linkPhone: asyncAction(async (req, res) =>
+      res.json({
+        usuario: await services.auth.linkPhone(req.user.id, req.body),
+      }),
+    ),
+    unlinkPhone: (req, res) =>
+      res.json({ usuario: services.auth.unlinkPhone(req.user.id) }),
+    emailCode: asyncAction(async (req, res) =>
+      res.json(await services.auth.emailCode(req.user.id, req.body, req.ip)),
+    ),
+    changeEmail: (req, res) =>
+      res.json({ usuario: services.auth.changeEmail(req.user.id, req.body) }),
+    closeSessions: (req, res) => {
+      const data = services.auth.closeSessions(req.user.id);
+      replaceRenewedSession(res);
+      respondSession(res, data);
+    },
+    deleteAccount: asyncAction(async (req, res) => {
+      await services.auth.deleteAccount(req.user.id, req.body || {});
+      replaceRenewedSession(res);
+      res.clearCookie("voybus_session", cookieOptions).status(204).end();
+    }),
+    exportData: (req, res) => {
+      const usuario = req.user;
+      res.set(
+        "Access-Control-Expose-Headers",
+        "X-Session-Token, Content-Disposition",
+      );
+      res.attachment("voybus-mis-datos.json").json({
+        usuario,
+        metodos: {
+          google: usuario.google,
+          telefono: usuario.telefono,
+          contrasena: Boolean(usuario.correo && usuario.tiene_contrasena),
+        },
+        preferencias: {
+          idioma: usuario.idioma,
+          notificaciones: usuario.notificaciones,
+        },
+        favoritos: services.favoritos.list(usuario.id),
+        historial: services.viaje.history(usuario.id, true),
+      });
+    },
     password: asyncAction(async (req, res) => {
       const data = await services.auth.password(req.user.id, req.body);
       replaceRenewedSession(res);
@@ -85,6 +135,18 @@ function controllers(services, config) {
       res.status(204).end();
     },
     history: (req, res) => res.json(services.viaje.history(req.user.id)),
+    deleteHistory: (req, res) =>
+      res.json(services.viaje.deleteHistory(req.user.id)),
+    createReport: (req, res) =>
+      res.status(201).json({
+        reporte: services.reportes.create(req.user?.id, req.ip, req.body),
+      }),
+    reports: (req, res) =>
+      res.json({ reportes: services.reportes.list(req.query.estado) }),
+    updateReport: (req, res) =>
+      res.json({
+        reporte: services.reportes.update(req.params.id, req.body.estado),
+      }),
     lineState: (req, res) =>
       res.json({
         linea: services.admin.state(req.user.id, req.params.id, req.body),
