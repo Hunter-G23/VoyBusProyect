@@ -29,13 +29,16 @@ function repository(db) {
     userById(id) {
       const user = db
         .prepare(
-          `SELECT id,nombre,correo,rol,activo,idioma,
+          `SELECT id,nombre,correo,telefono,rol,activo,idioma,
+        password_hash IS NOT NULL AS tiene_contrasena, google_sub IS NOT NULL AS google,
         EXISTS(SELECT 1 FROM usuario_foto WHERE usuario_id=usuario.id) AS tiene_foto
         FROM usuario WHERE id=?`,
         )
         .get(id);
       if (!user) return undefined;
       user.tiene_foto = Boolean(user.tiene_foto);
+      user.tiene_contrasena = Boolean(user.tiene_contrasena);
+      user.google = Boolean(user.google);
       user.notificaciones = { estado_linea_favorita: false, solicitud: false };
       for (const p of db
         .prepare(

@@ -27,6 +27,16 @@ module.exports = {
   ),
   jwtSecret: signingKey(),
   production: process.env.NODE_ENV === "production",
+  googleClientIds: {
+    web: process.env.GOOGLE_WEB_CLIENT_ID?.trim(),
+    ios: process.env.GOOGLE_IOS_CLIENT_ID?.trim(),
+    android: process.env.GOOGLE_ANDROID_CLIENT_ID?.trim(),
+  },
+  twilio: {
+    accountSid: process.env.TWILIO_ACCOUNT_SID?.trim(),
+    authToken: process.env.TWILIO_AUTH_TOKEN?.trim(),
+    serviceSid: process.env.TWILIO_VERIFY_SERVICE_SID?.trim(),
+  },
   simularGps: process.env.SIMULAR_GPS === "true",
   origins: (
     process.env.WEB_ORIGINS || "http://localhost:8081,http://127.0.0.1:8081"

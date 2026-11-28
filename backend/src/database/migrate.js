@@ -3,8 +3,18 @@ const path = require("node:path");
 const { transaction } = require("./db");
 
 function migrate(db) {
+  db.exec("PRAGMA foreign_keys=OFF");
+  try {
+    migrateSchema(db);
+  } finally {
+    db.exec("PRAGMA foreign_keys=ON");
+  }
+}
+
+function migrateSchema(db) {
   transaction(db, () => {
-    db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
+    const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
+    db.exec(schema);
     function add(table, column, definition) {
       if (
         db
@@ -22,6 +32,30 @@ function migrate(db) {
       "idioma",
       "TEXT NOT NULL DEFAULT 'es' CHECK(idioma IN ('es','en'))",
     );
+    const columns = new Map(
+      db.prepare("PRAGMA table_info(usuario)").all().map((c) => [c.name, c]),
+    );
+    if (
+      columns.get("correo").notnull ||
+      columns.get("password_hash").notnull ||
+      !columns.has("telefono") ||
+      !columns.has("google_sub")
+    ) {
+      const userSchema = schema
+        .match(/CREATE TABLE IF NOT EXISTS usuario \([^;]+;/)[0]
+        .replace("IF NOT EXISTS usuario", "usuario_nuevo");
+      db.exec(`${userSchema}
+        INSERT INTO usuario_nuevo
+          (id,nombre,correo,password_hash,rol,activo,creado_en,sesion_version,idioma,telefono,google_sub)
+        SELECT id,nombre,correo,password_hash,rol,activo,creado_en,sesion_version,idioma,
+          ${columns.has("telefono") ? "telefono" : "NULL"},
+          ${columns.has("google_sub") ? "google_sub" : "NULL"}
+        FROM usuario;
+        DROP TABLE usuario;
+        ALTER TABLE usuario_nuevo RENAME TO usuario;`);
+      if (db.prepare("PRAGMA foreign_key_check").get())
+        throw new Error("La migración de usuario encontró referencias inválidas.");
+    }
     add("linea", "color", "TEXT");
     add("linea", "color_texto", "TEXT");
     add(

@@ -2,9 +2,14 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const { fail } = require("../utils/errors");
 const { transaction } = require("../database/db");
+const { sessionDuration, signSession } = require("./session");
+const { phoneService, normalizePhone } = require("./auth-phone");
 const dummyHash = bcrypt.hashSync("credenciales-ficticias-de-comparacion", 12);
 function normalizeEmail(value) {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+function isValidEmail(correo) {
+  return correo.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo);
 }
 function validateName(value, errors) {
   const nombre = typeof value === "string" ? value.trim() : "";
@@ -32,25 +37,166 @@ function check(errors) {
   if (Object.keys(errors).length)
     fail(400, "DATOS_INVALIDOS", "Revisa los campos indicados.", errors);
 }
-function authService(db, repo, config) {
-  function session(id) {
-    const token = jwt.sign({ sv: repo.sessionVersion(id) }, config.jwtSecret, {
-      algorithm: "HS256",
-      subject: String(id),
-      expiresIn: "60m",
-      issuer: "voybus",
-      audience: "voybus-app",
-    });
-    return { token, usuario: repo.userById(id), expira_en: 3600 };
+let oauthClient;
+async function verifyGoogleIdToken(options) {
+  const { OAuth2Client } = require("google-auth-library");
+  oauthClient ??= new OAuth2Client();
+  const ticket = await oauthClient.verifyIdToken(options);
+  return ticket.getPayload();
+}
+function invalidCredentials() {
+  fail(401, "CREDENCIALES_INVALIDAS", "Correo o contraseña incorrectos.");
+}
+function invalidGoogle() {
+  fail(401, "GOOGLE_INVALIDO", "La credencial de Google no es válida.");
+}
+const registrationToken = {
+  algorithm: "HS256",
+  issuer: "voybus",
+  audience: "voybus-telefono-registro",
+};
+
+function authService(db, repo, config, verifyGoogle = verifyGoogleIdToken) {
+  const google = Object.fromEntries(
+    Object.entries(config.googleClientIds || {}).filter(([, id]) => id),
+  );
+  const audiences = Object.values(google);
+  const phone = phoneService(config);
+  function userByPhone(telefono) {
+    return db
+      .prepare("SELECT id,activo FROM usuario WHERE telefono=?")
+      .get(telefono);
+  }
+  function session(id, version = repo.sessionVersion(id)) {
+    const usuario = repo.userById(id);
+    const token = signSession(usuario, version, config.jwtSecret);
+    return { token, usuario, expira_en: sessionDuration(usuario.rol) };
   }
   return {
+    providers() {
+      return {
+        google: audiences.length ? google : null,
+        telefono: phone.mode ? { modo: phone.mode } : null,
+      };
+    },
+    async google(body) {
+      if (!audiences.length)
+        fail(503, "GOOGLE_NO_CONFIGURADO", "Google no está disponible.");
+      if (typeof body.id_token !== "string" || !body.id_token) invalidGoogle();
+      let claims;
+      try {
+        claims = await verifyGoogle({
+          idToken: body.id_token,
+          audience: audiences,
+        });
+      } catch {
+        invalidGoogle();
+      }
+      const correo = normalizeEmail(claims?.email);
+      const sub = claims?.sub;
+      if (
+        claims?.email_verified !== true ||
+        typeof sub !== "string" ||
+        !sub ||
+        !isValidEmail(correo)
+      )
+        invalidGoogle();
+
+      return transaction(db, () => {
+        const linked = db
+          .prepare("SELECT id,activo FROM usuario WHERE google_sub=?")
+          .get(sub);
+        if (linked) {
+          if (!linked.activo) invalidCredentials();
+          return { ...session(linked.id), nuevo: false, vinculada: false };
+        }
+        const existing = repo.userByEmail(correo);
+        if (existing) {
+          if (!existing.activo) invalidCredentials();
+          if (existing.google_sub !== null)
+            fail(
+              409,
+              "CUENTA_GOOGLE_DISTINTA",
+              "El correo está vinculado a otra cuenta de Google.",
+            );
+          db.prepare(
+            "UPDATE usuario SET google_sub=?,password_hash=NULL,sesion_version=sesion_version+1 WHERE id=?",
+          ).run(sub, existing.id);
+          return { ...session(existing.id), nuevo: false, vinculada: true };
+        }
+        const name =
+          typeof claims.name === "string"
+            ? claims.name.trim().slice(0, 80).trimEnd()
+            : "";
+        const nombre =
+          name.length >= 2 ? name : correo.split("@")[0].slice(0, 80);
+        const result = db
+          .prepare(
+            "INSERT INTO usuario(nombre,correo,google_sub,rol,creado_en) VALUES(?,?,?,'pasajero',?)",
+          )
+          .run(nombre, correo, sub, new Date().toISOString());
+        return {
+          ...session(Number(result.lastInsertRowid)),
+          nuevo: true,
+          vinculada: false,
+        };
+      });
+    },
+    phoneCode(body, ip) {
+      return phone.send(body.telefono, ip);
+    },
+    async phoneVerify(body) {
+      const telefono = await phone.verify(body.telefono, body.codigo);
+      const user = userByPhone(telefono);
+      if (user) {
+        if (!user.activo) invalidCredentials();
+        return { ...session(user.id), nuevo: false };
+      }
+      const registro = jwt.sign(
+        { proposito: "telefono-registro" },
+        config.jwtSecret,
+        {
+          ...registrationToken,
+          subject: telefono,
+          expiresIn: 600,
+        },
+      );
+      return { nuevo: true, registro };
+    },
+    phoneRegister(body) {
+      phone.requireMode();
+      const errors = {};
+      const nombre = validateName(body.nombre, errors);
+      let telefono;
+      try {
+        const payload = jwt.verify(body.registro, config.jwtSecret, {
+          algorithms: [registrationToken.algorithm],
+          issuer: registrationToken.issuer,
+          audience: registrationToken.audience,
+        });
+        if (payload.proposito === "telefono-registro")
+          telefono = normalizePhone(payload.sub);
+      } catch {
+        // Missing, expired or invalid proofs use the same field error.
+      }
+      if (!telefono) errors.registro = "Vuelve a verificar tu teléfono.";
+      check(errors);
+      const result = db
+        .prepare(
+          `INSERT INTO usuario(nombre,telefono,rol,creado_en) VALUES(?,?,'pasajero',?)
+         ON CONFLICT(telefono) DO NOTHING`,
+        )
+        .run(nombre, telefono, new Date().toISOString());
+      if (!result.changes)
+        fail(409, "TELEFONO_REGISTRADO", "Este teléfono ya tiene una cuenta.");
+      return session(Number(result.lastInsertRowid));
+    },
     async register(body) {
       // RF01
       const errors = {};
       const nombre = validateName(body.nombre, errors);
       const correo = normalizeEmail(body.correo);
-      if (correo.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo))
-        errors.correo = "Escribe un correo válido.";
+      if (!isValidEmail(correo)) errors.correo = "Escribe un correo válido.";
       const password = body.contrasena;
       validatePassword(password, body.confirmacion, errors);
       if (Object.hasOwn(body, "rol"))
@@ -89,12 +235,13 @@ function authService(db, repo, config) {
           .get(user.id);
       if (
         !current?.activo ||
+        !user.password_hash ||
         !valid ||
         current.password_hash !== user.password_hash ||
         current.sesion_version !== user.sesion_version
       )
-        fail(401, "CREDENCIALES_INVALIDAS", "Correo o contraseña incorrectos.");
-      return session(user.id);
+        invalidCredentials();
+      return session(user.id, current.sesion_version);
     },
     logout(id) {
       db.prepare(
@@ -113,6 +260,7 @@ function authService(db, repo, config) {
         .prepare("SELECT password_hash,sesion_version FROM usuario WHERE id=?")
         .get(id);
       if (
+        previous.password_hash !== null &&
         !(await bcrypt.compare(
           typeof body.actual === "string" ? body.actual : "",
           previous.password_hash,
@@ -131,12 +279,12 @@ function authService(db, repo, config) {
       const result = db
         .prepare(
           `UPDATE usuario SET password_hash=?,sesion_version=sesion_version+1
-        WHERE id=? AND password_hash=? AND sesion_version=? AND activo=1`,
+        WHERE id=? AND password_hash IS ? AND sesion_version=? AND activo=1`,
         )
         .run(hash, id, previous.password_hash, previous.sesion_version);
       if (!result.changes)
         fail(401, "SESION_INVALIDA", "Tu sesión cambió. Vuelve a ingresar.");
-      return session(id);
+      return session(id, previous.sesion_version + 1);
     },
     photo(id) {
       const photo = db

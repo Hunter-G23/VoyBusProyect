@@ -1,10 +1,11 @@
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS usuario (
- id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, correo TEXT NOT NULL UNIQUE COLLATE NOCASE,
- password_hash TEXT NOT NULL, rol TEXT NOT NULL CHECK(rol IN ('pasajero','conductor','administrador')),
+ id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, correo TEXT UNIQUE COLLATE NOCASE,
+ password_hash TEXT, rol TEXT NOT NULL CHECK(rol IN ('pasajero','conductor','administrador')),
  activo INTEGER NOT NULL DEFAULT 1 CHECK(activo IN (0,1)), creado_en TEXT NOT NULL,
  sesion_version INTEGER NOT NULL DEFAULT 0,
- idioma TEXT NOT NULL DEFAULT 'es' CHECK(idioma IN ('es','en'))
+ idioma TEXT NOT NULL DEFAULT 'es' CHECK(idioma IN ('es','en')),
+ telefono TEXT UNIQUE, google_sub TEXT UNIQUE
 );
 CREATE TABLE IF NOT EXISTS linea (
  id INTEGER PRIMARY KEY, codigo TEXT NOT NULL UNIQUE, nombre TEXT NOT NULL, activa INTEGER NOT NULL DEFAULT 1 CHECK(activa IN (0,1)),

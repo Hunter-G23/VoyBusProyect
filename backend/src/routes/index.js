@@ -16,6 +16,11 @@ function routes(controller, repo, config) {
   const passenger = requireRole("pasajero");
   router.post("/auth/registro", controller.register);
   router.post("/auth/login", controller.login);
+  router.get("/auth/proveedores", controller.providers);
+  router.post("/auth/google", controller.google);
+  router.post("/auth/telefono/codigo", controller.phoneCode);
+  router.post("/auth/telefono/verificar", controller.phoneVerify);
+  router.post("/auth/telefono/registro", controller.phoneRegister);
   // Logout clears even expired/missing sessions; only a valid session is revoked.
   const optionalSession = (req, res, next) =>
     auth(req, res, (error) => next(error?.status === 401 ? undefined : error));

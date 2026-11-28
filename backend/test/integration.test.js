@@ -141,14 +141,17 @@ test("RF01 correo repetido y altas concurrentes dejan una sola cuenta", async ()
     1,
   );
 });
-test("RF02 autentica tres roles y emite token de 60 minutos sin secretos", async () => {
+test("RF02 autentica tres roles y emite tokens con la duración del rol sin secretos", async () => {
   for (const [key, role] of [
     ["a", "pasajero"],
     ["d", "conductor"],
     ["admin", "administrador"],
   ]) {
     const payload = jwt.verify(tokens[key], config.jwtSecret);
-    assert.equal(payload.exp - payload.iat, 3600);
+    assert.equal(
+      payload.exp - payload.iat,
+      role === "administrador" ? 3600 : 30 * 24 * 3600,
+    );
     const result = await call("GET", "/auth/me", undefined, tokens[key]);
     assert.equal(result.data.usuario.rol, role);
     assert.ok(!("password_hash" in result.data.usuario));

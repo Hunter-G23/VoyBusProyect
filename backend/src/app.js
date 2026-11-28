@@ -11,14 +11,14 @@ const { favoritosService } = require("./services/favoritos");
 const { adminService } = require("./services/admin");
 const { controllers } = require("./controllers");
 const { routes, photoRoutes } = require("./routes");
-function createApp(db, config, now = () => new Date()) {
+function createApp(db, config, now = () => new Date(), verifyGoogle) {
   const app = express();
   app.disable("x-powered-by");
   const repo = repository(db);
   const traffic = mapTrafficService(db, repo, config);
   const visible = () => visibleLines(traffic.vehicles(now()));
   const services = {
-    auth: authService(db, repo, config),
+    auth: authService(db, repo, config, verifyGoogle),
     red: redService(db, traffic, visible, config, now),
     viaje: viajeService(db, repo),
     conductor: conductorService(db),
@@ -42,7 +42,13 @@ function createApp(db, config, now = () => new Date()) {
       });
     next();
   });
-  app.use(cors({ origin: config.origins, credentials: true }));
+  app.use(
+    cors({
+      origin: config.origins,
+      credentials: true,
+      exposedHeaders: ["X-Session-Token"],
+    }),
+  );
   // Only the authenticated photo route may consume a larger JSON body.
   app.use("/api", photoRoutes(controller, repo, config));
   app.use(express.json({ limit: "16kb" }));
@@ -82,14 +88,21 @@ function createApp(db, config, now = () => new Date()) {
         },
       });
     const status = error.status || 500;
+    const expose =
+      status < 500 ||
+      (status === 503 &&
+        [
+          "GOOGLE_NO_CONFIGURADO",
+          "TELEFONO_NO_CONFIGURADO",
+          "SMS_NO_DISPONIBLE",
+        ].includes(error.codigo));
     if (status >= 500) console.error("Error interno en", req.method, req.path); // No bodies, secrets or tokens.
     res.status(status).json({
       error: {
-        codigo: status >= 500 ? "ERROR_INTERNO" : error.codigo,
-        mensaje:
-          status >= 500
-            ? "No pudimos completar la operación. Inténtalo nuevamente."
-            : error.message,
+        codigo: expose ? error.codigo : "ERROR_INTERNO",
+        mensaje: expose
+          ? error.message
+          : "No pudimos completar la operación. Inténtalo nuevamente.",
         ...(error.campos ? { campos: error.campos } : {}),
       },
     });

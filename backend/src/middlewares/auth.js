@@ -1,5 +1,10 @@
 const jwt = require("jsonwebtoken");
 const { fail } = require("../utils/errors");
+const {
+  sessionDuration,
+  signSession,
+  sessionCookieOptions,
+} = require("../services/session");
 function authenticate(repo, config) {
   return (req, res, next) => {
     try {
@@ -41,6 +46,17 @@ function authenticate(repo, config) {
           "Tu sesión venció o no es válida. Vuelve a ingresar.",
         );
       req.user = user;
+      const renewalWindow =
+        user.rol === "administrador" ? 55 * 60 : sessionDuration(user.rol) / 2;
+      if (payload.exp - Math.floor(Date.now() / 1000) < renewalWindow) {
+        const renewed = signSession(user, payload.sv, config.jwtSecret);
+        res.set("X-Session-Token", renewed);
+        if (!req.headers.authorization)
+          res.cookie("voybus_session", renewed, {
+            ...sessionCookieOptions(config),
+            maxAge: sessionDuration(user.rol) * 1000,
+          });
+      }
       next();
     } catch (error) {
       next(error);

@@ -1,3 +1,5 @@
+const { sessionCookieOptions } = require("../services/session");
+
 const asyncAction = (action) => async (req, res, next) => {
   try {
     await action(req, res);
@@ -6,23 +8,43 @@ const asyncAction = (action) => async (req, res, next) => {
   }
 };
 function controllers(services, config) {
-  const cookieOptions = {
-    httpOnly: true,
-    secure: config.production,
-    sameSite: "lax",
-    path: "/api",
-    maxAge: 3600000,
-  };
+  const cookieOptions = sessionCookieOptions(config);
+  function replaceRenewedSession(res) {
+    if (res.hasHeader("X-Session-Token")) {
+      res.removeHeader("X-Session-Token");
+      res.removeHeader("Set-Cookie");
+    }
+  }
+  function respondSession(res, data, status = 200) {
+    if (data.token)
+      res.cookie("voybus_session", data.token, {
+        ...cookieOptions,
+        maxAge: data.expira_en * 1000,
+      });
+    res.status(status).json(data);
+  }
   return {
     register: asyncAction(async (req, res) =>
       res.status(201).json({ usuario: await services.auth.register(req.body) }),
     ),
     login: asyncAction(async (req, res) => {
-      const data = await services.auth.login(req.body);
-      res.cookie("voybus_session", data.token, cookieOptions).json(data);
+      respondSession(res, await services.auth.login(req.body));
     }),
+    providers: (req, res) => res.json(services.auth.providers()),
+    google: asyncAction(async (req, res) =>
+      respondSession(res, await services.auth.google(req.body)),
+    ),
+    phoneCode: asyncAction(async (req, res) =>
+      res.json(await services.auth.phoneCode(req.body, req.ip)),
+    ),
+    phoneVerify: asyncAction(async (req, res) =>
+      respondSession(res, await services.auth.phoneVerify(req.body)),
+    ),
+    phoneRegister: (req, res) =>
+      respondSession(res, services.auth.phoneRegister(req.body), 201),
     logout: (req, res) => {
       if (req.user) services.auth.logout(req.user.id);
+      replaceRenewedSession(res);
       res.clearCookie("voybus_session", cookieOptions).status(204).end();
     },
     me: (req, res) => res.json({ usuario: req.user }),
@@ -30,7 +52,8 @@ function controllers(services, config) {
       res.json({ usuario: services.auth.update(req.user.id, req.body) }),
     password: asyncAction(async (req, res) => {
       const data = await services.auth.password(req.user.id, req.body);
-      res.cookie("voybus_session", data.token, cookieOptions).json(data);
+      replaceRenewedSession(res);
+      respondSession(res, data);
     }),
     photo: (req, res) => {
       const photo = services.auth.photo(req.user.id);

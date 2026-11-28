@@ -30,6 +30,22 @@ test("v2 migra las tablas anteriores sin perder filas y puede repetirse", () => 
       INSERT INTO posicion_vehiculo VALUES(10,10,-23.6,-70.4,'2025-01-01');`);
     migrate(db);
     migrate(db);
+    assert.deepEqual(
+      { ...db.prepare("SELECT * FROM usuario WHERE id=10").get() },
+      {
+        id: 10,
+        nombre: "Legacy driver",
+        correo: "legacy@example.test",
+        password_hash: "hash",
+        rol: "conductor",
+        activo: 1,
+        creado_en: "2025-01-01",
+        sesion_version: 0,
+        idioma: "es",
+        telefono: null,
+        google_sub: null,
+      },
+    );
     assert.equal(
       db.prepare("SELECT estado FROM linea WHERE id=10").get().estado,
       "inactiva",
@@ -89,6 +105,22 @@ test("v2 migra las tablas anteriores sin perder filas y puede repetirse", () => 
       "activa",
     );
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+    assert.equal(db.prepare("PRAGMA foreign_keys").get().foreign_keys, 1);
+    db.exec(`INSERT INTO usuario(nombre,rol,creado_en,telefono,google_sub)
+      VALUES ('Nueva','pasajero','2026-11-28','+56912345678','google-1'),
+        ('Otra','pasajero','2026-11-28',NULL,NULL)`);
+    for (const [column, value] of [
+      ["correo", "LEGACY@example.test"],
+      ["telefono", "+56912345678"],
+      ["google_sub", "google-1"],
+    ])
+      assert.throws(
+        () =>
+          db
+            .prepare(`UPDATE usuario SET ${column}=? WHERE nombre='Otra'`)
+            .run(value),
+        /UNIQUE/,
+      );
   } finally {
     db.close();
   }
