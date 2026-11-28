@@ -17,10 +17,22 @@ export const motion = {
 } as const;
 export const useNativeDriver = Platform.OS !== "web";
 
+export type ReduceMotionPreference = "system" | "on" | "off";
 let reducedMotion = true;
+let motionOverride: ReduceMotionPreference = "system";
 const motionListeners = new Set<() => void>();
 let motionSubscription: ReturnType<typeof AccessibilityInfo.addEventListener> | undefined;
 let motionVersion = 0;
+function effectiveReducedMotion() {
+  if (motionOverride === "on") return true;
+  if (motionOverride === "off") return false;
+  return reducedMotion;
+}
+export function setReduceMotionPreference(value: ReduceMotionPreference) {
+  if (motionOverride === value) return;
+  motionOverride = value;
+  motionListeners.forEach((notify) => notify());
+}
 function updateReducedMotion(value: boolean) {
   motionVersion += 1;
   reducedMotion = value;
@@ -44,7 +56,7 @@ function subscribeMotion(listener: () => void) {
   };
 }
 export function useReducedMotion() {
-  return useSyncExternalStore(subscribeMotion, () => reducedMotion, () => true);
+  return useSyncExternalStore(subscribeMotion, effectiveReducedMotion, () => true);
 }
 
 export function usePressScale() {
