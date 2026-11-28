@@ -44,7 +44,8 @@
           "locationWhenInUsePermission": "VoyBus usa tu ubicación solo para centrar el mapa donde estás."
         }
       ],
-      "expo-web-browser"
+      "expo-dev-client",
+      "@react-native-google-signin/google-signin"
     ]
   }
 }

@@ -3,19 +3,28 @@
 ## Google Cloud
 
 1. Abre [Google Auth Platform](https://console.cloud.google.com/auth/overview) en el proyecto de VoyBus. Configura el nombre, correo de soporte y audiencia. Si la app externa está en modo de pruebas, agrega los correos autorizados en **Audience → Test users**.
-2. En **Clients → Create client**, crea un cliente por plataforma. Copia cada ID en la variable correspondiente de `backend/.env`. Deja vacías las variables de las plataformas que quieras mantener deshabilitadas. La app obtiene los IDs públicos desde `GET /api/auth/proveedores`.
+2. En **Clients → Create client**, crea un OAuth Client ID por plataforma. Copia [`backend/.env.example`](../backend/.env.example) a `backend/.env` y completa las variables de la tabla. La app obtiene los IDs públicos desde `GET /api/auth/proveedores` y el backend verifica el token contra los IDs habilitados.
 
-| Plataforma | Tipo de cliente | Configuración |
-| --- | --- | --- |
-| Web | Web application | Agrega el origen de Expo en **Authorized JavaScript origins** y la URI exacta de retorno en **Authorized redirect URIs**. Por ejemplo, origen `http://localhost:8081` y retorno `http://localhost:8081/`. En el entorno E2E el puerto es `8082`. Para producción, usa el origen HTTPS seguido de una barra final. |
-| iOS | iOS | Usa el bundle ID del build. En `front/app.json`, fija `expo.ios.bundleIdentifier` con ese valor y agrega a `expo.scheme` el esquema iOS que muestra Google, junto al esquema existente `voybus`. Por ejemplo, para `123-abc.apps.googleusercontent.com`, la URI es `com.googleusercontent.apps.123-abc:/oauthredirect`. Reconstruye la app al cambiar el esquema. |
-| Android | Android | Usa el paquete `cl.ucn.voybus` y la huella SHA‑1 del certificado que firma el build. En **Advanced settings → Custom URI scheme**, habilita el retorno `cl.ucn.voybus:/oauthredirect` mediante el ajuste de esquema personalizado. El build debe registrar el esquema `cl.ucn.voybus`. Si Google no ofrece ese ajuste o rechaza el esquema para tu cliente, deja sin configurar el ID Android y usa Google en la web. |
+| Plataforma | Tipo de cliente | Configuración | Variable del backend |
+| --- | --- | --- | --- |
+| Web | Web application | Registra en **Authorized JavaScript origins** `http://localhost:8081` para desarrollo, `http://localhost:8082` si usas E2E y el origen HTTPS de producción. Google Identity Services entrega la credencial por callback en la página. | `GOOGLE_WEB_CLIENT_ID` |
+| iOS | iOS | Usa el bundle ID `cl.ucn.voybus`. | `GOOGLE_IOS_CLIENT_ID` |
+| Android | Android | Usa el paquete `cl.ucn.voybus` y el SHA-1 del certificado con que firmas la app. Para una compilación local usa el keystore de debug (`gradlew signingReport` desde `front/android`). Para EAS, consulta las credenciales del build con `npx eas credentials --platform android`. Crea un cliente Android por cada SHA-1 que uses. | `GOOGLE_ANDROID_CLIENT_ID` |
 
-En web, La app usa el origen de Expo con una barra final para el retorno. El protocolo, host, puerto, ruta y barra final deben coincidir con la URI registrada. En iOS y Android, prueba el retorno con un development build o una compilación publicada. **En Expo Go, el acceso con Google requiere abrir la versión web o usar un development build**, porque Expo Go carece del esquema nativo de retorno. Consulta la [guía de redirecciones de Expo](https://docs.expo.dev/guides/authentication/) y la [configuración de clientes de Google](https://support.google.com/googleapi/answer/6158849).
+`GOOGLE_WEB_CLIENT_ID` también es necesario en iOS y Android para solicitar el ID token. Agrega los orígenes web a `WEB_ORIGINS` y reinicia el backend. Si la API está en otra dirección, configura `EXPO_PUBLIC_API_URL`. Para probar desde un teléfono físico, usa una dirección de la API accesible desde ese dispositivo. Consulta la [configuración de Google Identity Services](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid).
 
-## Backend y Twilio Verify
+### Development build
 
-Copia [`backend/.env.example`](../backend/.env.example) a `backend/.env`. Define `GOOGLE_WEB_CLIENT_ID`, `GOOGLE_IOS_CLIENT_ID` y `GOOGLE_ANDROID_CLIENT_ID` según los clientes creados. El backend verifica el ID token contra los IDs habilitados. El flujo no requiere un secreto OAuth. Añade a `WEB_ORIGINS` cada origen web autorizado para llamar a la API, reinicia el backend y configura `EXPO_PUBLIC_API_URL` en Expo si la API usa otra URL, por ejemplo `http://localhost:3000/api`.
+Para iOS, define `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` con el mismo ID que `GOOGLE_IOS_CLIENT_ID`. Usa `front/.env` para compilaciones locales en macOS o las variables de entorno de EAS para compilaciones en la nube. `app.config.js` convierte, por ejemplo, `123-abc.apps.googleusercontent.com` en el esquema `com.googleusercontent.apps.123-abc`. Vuelve a compilar si cambia el ID.
+
+Desde `front`, genera e instala la app de desarrollo en el dispositivo.
+
+- **Android**. Ejecuta `npx eas build --profile development --platform android` o compila localmente con `npx expo run:android`.
+- **iPhone**. Necesitas una cuenta Apple Developer de pago. Registra el dispositivo con `npx eas device:create` y ejecuta `npx eas build --profile development --platform ios`. Desde Windows, usa EAS en la nube. [Distribución interna con EAS](https://docs.expo.dev/build/internal-distribution/)
+
+Inicia Metro con `npx expo start --dev-client` y abre la app instalada. Expo Go muestra un aviso al tocar **Continuar con Google**. En web, la disponibilidad de One Tap depende de la sesión y de los ajustes del navegador. [Referencia de One Tap](https://developers.google.com/identity/gsi/web/reference/js-reference#google.accounts.id.prompt)
+
+## Twilio Verify
 
 1. En la consola de Twilio, abre **Verify → Services** y crea un servicio. Configura una longitud de código de 6 dígitos y comprueba que puedes enviar SMS a los países habilitados, incluido Chile (`+56`). Con una cuenta de prueba usa un número de destino verificado.
 2. Guarda el **Account SID** (`AC…`) en `TWILIO_ACCOUNT_SID`, el **Auth Token** en `TWILIO_AUTH_TOKEN` y el **Verify Service SID** (`VA…`) en `TWILIO_VERIFY_SERVICE_SID`. Mantén estas credenciales en el backend. [Twilio Verify Services](https://www.twilio.com/docs/verify/api/service)

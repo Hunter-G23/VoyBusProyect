@@ -1,22 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { BackHandler, Keyboard, Platform, Text, View } from 'react-native';
-import { isRunningInExpoGo } from 'expo';
-import { exchangeCodeAsync, makeRedirectUri } from 'expo-auth-session';
-import * as Google from 'expo-auth-session/providers/google';
-import * as WebBrowser from 'expo-web-browser';
+import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { BackHandler, Image, Keyboard, Platform, Text, View } from 'react-native';
 import { api, ApiError } from './api';
+import { isGoogleInExpoGo, prepareGoogleOneTap, signInWithGoogle, type GoogleClients } from './googleSignIn';
 import { session } from './storage';
 import type { User } from './types';
 import { Back, Button, Field, Notice, useStyles } from './ui';
 import { useLanguage } from './i18n';
-import { useTheme } from './theme';
+import { light, useTheme } from './theme';
 import './i18n/auth';
 import { PhotoStep } from './PhotoStep';
 
-WebBrowser.maybeCompleteAuthSession();
-
 type SmsMode = 'twilio' | 'dev';
-type GoogleClients = Partial<Record<'web' | 'ios' | 'android', string>>;
 type Providers = { google: GoogleClients | null; telefono: { modo: SmsMode } | null };
 type SignedIn = { token: string; usuario: User };
 type PhoneVerification = (SignedIn & { nuevo: false }) | { nuevo: true; registro: string };
@@ -34,39 +28,6 @@ const errorKeys: Record<string, string> = {
   TELEFONO_NO_CONFIGURADO: 'smsUnavailable',
   DATOS_INVALIDOS: 'invalidFields',
 };
-
-function GoogleButton({ clients, clientId, busy, disabled, run }: {
-  clients: GoogleClients; clientId: string; busy: boolean; disabled: boolean;
-  run: (getToken: () => Promise<string | undefined>) => void;
-}) {
-  const { t } = useLanguage();
-  const redirectUri = Platform.OS === 'ios'
-    ? `com.googleusercontent.apps.${clientId.split('.')[0]}:/oauthredirect`
-    : Platform.OS === 'android' ? 'cl.ucn.voybus:/oauthredirect' : `${makeRedirectUri()}/`;
-  const [request, , prompt] = Google.useIdTokenAuthRequest({
-    webClientId: clients.web,
-    iosClientId: clients.ios,
-    androidClientId: clients.android,
-    selectAccount: true,
-    redirectUri,
-    shouldAutoExchangeCode: false,
-  });
-  return <Button title={t('auth.google')} secondary busy={busy} disabled={disabled || !request}
-    onPress={() => run(async () => {
-      if (!request) return;
-      const result = await prompt();
-      if (result.type === 'cancel' || result.type === 'dismiss') return;
-      if (result.type !== 'success') throw new Error();
-      if (result.params.id_token) return result.params.id_token;
-      if (!result.params.code || !request.codeVerifier) throw new Error();
-      const tokens = await exchangeCodeAsync({
-        clientId, code: result.params.code, redirectUri,
-        extraParams: { code_verifier: request.codeVerifier },
-      }, Google.discovery);
-      if (!tokens.idToken) throw new Error();
-      return tokens.idToken;
-    })} />;
-}
 
 export function Auth({ onDone, onBack }: { onDone: (user: User, linked?: boolean) => void; onBack: () => void }) {
   const { t } = useLanguage();
@@ -89,14 +50,15 @@ export function Auth({ onDone, onBack }: { onDone: (user: User, linked?: boolean
   const [resendAt, setResendAt] = useState(0);
   const [seconds, setSeconds] = useState(0);
   const [action, setAction] = useState<Action | null>(null);
-  const [error, setError] = useState<ApiError | 'google' | null>(null);
+  const [error, setError] = useState<ApiError | 'googleError' | 'googleExpoGo' | 'googleUnavailable' | null>(null);
   const [codeFormatError, setCodeFormatError] = useState(false);
   const lock = useRef(false);
   const busy = action !== null;
   const register = step === 'register';
   const emailStep = step === 'login' || register;
   const platform = Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web';
-  const googleClientId = providers?.google?.[platform];
+  const googleClients = providers?.google;
+  const webClientId = googleClients?.web;
 
   useEffect(() => {
     let active = true;
@@ -148,7 +110,7 @@ export function Auth({ onDone, onBack }: { onDone: (user: User, linked?: boolean
     if (Platform.OS !== 'web') Keyboard.dismiss();
     try { await run(); }
     catch (reason) {
-      setError(reason instanceof ApiError ? reason : kind === 'google' ? 'google' : new ApiError('', 500));
+      setError(reason instanceof ApiError ? reason : kind === 'google' ? 'googleError' : new ApiError('', 500));
     } finally {
       lock.current = false;
       setAction(null);
@@ -173,13 +135,45 @@ export function Auth({ onDone, onBack }: { onDone: (user: User, linked?: boolean
       }
     });
   }
-  function submitGoogle(getToken: () => Promise<string | undefined>) {
-    void perform('google', async () => {
-      const id_token = await getToken();
-      if (!id_token) return;
-      const result = await api<SignedIn & { nuevo: boolean; vinculada: boolean }>('/auth/google', { id_token });
-      await finish(result, result.nuevo, result.vinculada);
-    });
+  async function submitGoogle(id_token: string) {
+    const result = await api<SignedIn & { nuevo: boolean; vinculada: boolean }>('/auth/google', { id_token });
+    await finish(result, result.nuevo, result.vinculada);
+  }
+  const onGoogleCredential = useEffectEvent((credential: string) => {
+    if (step === 'login' && !photoUser) void perform('google', () => submitGoogle(credential));
+  });
+  const webLogin = platform === 'web' && step === 'login' && !photoUser;
+  const webGoogle = useRef<ReturnType<typeof prepareGoogleOneTap> | null>(null);
+  useEffect(() => {
+    if (!webLogin || !webClientId) return;
+    const google = prepareGoogleOneTap(webClientId, credential => onGoogleCredential(credential));
+    webGoogle.current = google;
+    void google.prompt().catch(() => {});
+    return () => {
+      webGoogle.current = null;
+      google.cancel();
+    };
+  }, [webLogin, webClientId]);
+
+  function openGoogle() {
+    if (isGoogleInExpoGo) {
+      setError('googleExpoGo');
+      return;
+    }
+    if (!webClientId || !googleClients?.[platform]) {
+      setError('googleUnavailable');
+      return;
+    }
+    if (platform === 'web') {
+      const google = webGoogle.current;
+      setError(null);
+      void google?.prompt().catch(() => { if (webGoogle.current === google) setError('googleError'); });
+    } else {
+      void perform('google', async () => {
+        const token = await signInWithGoogle(googleClients);
+        if (token) await submitGoogle(token);
+      });
+    }
   }
   function startCountdown() {
     setSeconds(30);
@@ -229,12 +223,13 @@ export function Auth({ onDone, onBack }: { onDone: (user: User, linked?: boolean
   }
 
   const apiError = error instanceof ApiError ? error : null;
-  const errorKey = error === 'google' ? 'googleError' : apiError ? (
+  const errorKey = typeof error === 'string' ? error : apiError ? (
     apiError.status === 0 ? 'networkError' : apiError.status === 429 ? 'rateLimit' :
     apiError.fields.registro ? 'phoneProofExpired' : errorKeys[apiError.code ?? ''] ?? 'requestError'
   ) : null;
   const fieldError = (key: string, message: string) => apiError?.fields[key] ? t(`auth.${message}`) : undefined;
   const feedback = errorKey && <Notice message={t(`auth.${errorKey}`)} />;
+  const googleFeedback = step === 'login' && !!errorKey?.startsWith('google');
   const phoneAction = step === 'code' ? 'verify' : step === 'name' ? 'name' : 'send';
 
   if (photoUser) return <PhotoStep user={photoUser} onDone={onDone} />;
@@ -250,15 +245,16 @@ export function Auth({ onDone, onBack }: { onDone: (user: User, linked?: boolean
     </View>
     {step === 'login' && <>
       {createdEmail === email.trim().toLowerCase() && <Notice kind="success" message={t('auth.created')} />}
-      {(googleClientId || providers?.telefono) && <View style={{ gap: 8 }}>
-        {googleClientId && providers?.google && !isRunningInExpoGo() && <GoogleButton clients={providers.google}
-          clientId={googleClientId} busy={action === 'google'} disabled={busy} run={submitGoogle} />}
-        {googleClientId && isRunningInExpoGo() && <Text style={styles.small}>{t('auth.googleExpoGo')}</Text>}
+      <View style={{ gap: 8 }}>
+        <Button title={t('auth.google')} secondary busy={action === 'google'} disabled={busy} onPress={openGoogle}
+          style={{ backgroundColor: theme.scheme === 'light' ? light.onAction : theme.paper }}
+          leading={<Image source={require('../assets/google-g.png')} style={{ width: 20, height: 20 }} accessible={false} />} />
+        {googleFeedback && feedback}
         {providers?.telefono && <Button title={t('auth.phone')} onPress={() => go('phone')} secondary disabled={busy} />}
-      </View>}
+      </View>
     </>}
     {emailStep ? <View style={{ gap: 16 }}>
-      {step === 'login' && (googleClientId || providers?.telefono) && <Text accessibilityRole="header" style={styles.label}>{t('auth.emailHeading')}</Text>}
+      {step === 'login' && <Text accessibilityRole="header" style={styles.label}>{t('auth.emailHeading')}</Text>}
       {register && <Field label={t('auth.name')} value={name} onChangeText={setName}
         error={fieldError('nombre', 'nameInvalid')} autoComplete="name" editable={!busy} />}
       <Field label={t('auth.email')} value={email} onChangeText={value => { setEmail(value); if (apiError?.fields.correo) setError(null); }}
@@ -275,7 +271,7 @@ export function Auth({ onDone, onBack }: { onDone: (user: User, linked?: boolean
           secureTextEntry={!show} autoCapitalize="none" autoCorrect={false} autoComplete="new-password" editable={!busy} />
       </>}
       <Button title={t(show ? 'auth.hide' : 'auth.show')} onPress={() => setShow(!show)} secondary disabled={busy} expanded={show} />
-      {feedback}
+      {!googleFeedback && feedback}
       {errorKey === 'emailTaken' && <Button title={t('auth.haveAccount')} onPress={() => go('login')} />}
       {errorKey !== 'emailTaken' && <>
         <Button title={t(register ? 'auth.submitRegister' : 'auth.login')} onPress={submitEmail} busy={action === 'email'} disabled={busy} />

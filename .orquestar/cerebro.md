@@ -3,6 +3,7 @@
 Máximo ~60 líneas. Solo lo que NO se deduce leyendo el código.
 
 ## Estado
+- 2026-11-28 — EN CURSO (jefe Claude, cuota baja): corriendo google-nativo, perfil-api, ers (Codex, prompts en .orquestar/tareas/*.prompt.md). Siguen: ola3 = perfil-cuenta (Codex: Profile.tsx cuenta/privacidad/ayuda) + preferencias (Gemini: preferences.tsx, AccessibilitySettings.tsx, ui/motion/theme, VehicleMap prefs) + viaje-api (Codex: backend RF11-13,15,19,20 de .orquestar/tareas/viaje-contrato.md); ola4 = viaje-app (Trip, Driver, VehicleMap aviso/cercanía) + admin-api RF16-18 + reportes admin; ola5 = admin-app, RNF03 scripts/carga.cjs, README, actualizar estados de docs/entrega3/ERS_VoyBus_v3.docx.
 - 2026-11-28 — Olas 1-2 (Codex Sol + Gemini Neon) integradas en codex/rediseno-movilidad: login Google/teléfono/correo (contrato en .orquestar/tareas/auth-contrato.md, guía docs/LOGIN.md), sesiones 30 d pasajero/conductor y 60 min admin con X-Session-Token, perfil en subpantallas, mapa con carga en fundido y toque vacío deselecciona, logo micro+rayo, pase UX. 88 backend + typecheck + 70 E2E pasaron. Pendiente: probar Google/Twilio con credenciales reales y en iPhone.
 - 2026-11-25 — Revisión R5 corregida sin commit: trazados GTFS con Douglas-Peucker 5 m (antes muestreo 1/N desviaba hasta 471 m), micros por franja de zoom con fundido (<12,5 ocultas, <14 punto, ≥14 completas; fijadas con filtro), paraderos con fundido 14,5-15, panel con cabecera fija/asa/3 alturas, filtro por línea, Mi ubicación (expo-location aprobado por el usuario), textos micros, desvío 129 y GTFS vencido avisados. Pendiente: prueba del usuario en iPhone y umbrales.
 - 2026-11-24 — R5 implementado:54 buses demo/13líneas, parada filtra futuros, micro traza recorrido/sentido, Lines->Mapa y zoom15. Typecheck,22 backend dirigidos y4 capas pasaron; usuario probará y pidió prompt para otra IA. E2E integral R5 pendiente. Expo8081/API3000 activos en192.168.1.88, bundleiOS200 actualizado. Sin merge.
@@ -28,4 +29,6 @@ Máximo ~60 líneas. Solo lo que NO se deduce leyendo el código.
 - Colores solo desde tokens de `front/src/theme.tsx`; `e2e/a11y.spec.ts` lee ese archivo con regex para el test de contraste.
 
 ## Cuidado
+- Nunca `git worktree remove --force` en worktrees de ola.py: siguen los enlaces de node_modules y borran los del repo (pasó 2026-11-28). Quitar los enlaces primero.
+- Sandbox de Codex sin red: no corre Playwright del mapa ni npm install; el jefe corre E2E. Prompts multilínea a codex por stdin (`codex exec ... - < archivo`), no por panel.py. agy headless sin ola.py no puede escribir archivos.
 - Movimiento: solo `transform`/`opacity`, respetar reducir movimiento (`front/src/motion.ts`).
