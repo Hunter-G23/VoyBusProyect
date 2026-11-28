@@ -21,7 +21,7 @@ export const stopImageIds = { regular: 'voybus-stop', selected: 'voybus-stop-sel
 export const emptyMapFeatures: FeatureCollection = { type: 'FeatureCollection', features: [] };
 
 type StopFeatures = FeatureCollection<Point, { selected: boolean }>;
-type RouteFeatures = FeatureCollection<LineString, { color: string }>;
+type RouteFeatures = FeatureCollection<LineString, { color: string; favorite: boolean }>;
 
 type OverlayTheme = Pick<ThemeTokens, 'paper' | 'ink' | 'action'> & Partial<Pick<ThemeTokens, 'onAction'>>;
 
@@ -54,13 +54,27 @@ export function mapOverlayLayers(theme: OverlayTheme): LayerSpecification[] {
   return [
     {
       id: 'voybus-route-outline', type: 'line', source: routeSourceId,
+      filter: ['!=', ['get', 'favorite'], true],
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': theme.paper, 'line-width': 7 },
     },
     {
       id: 'voybus-route', type: 'line', source: routeSourceId,
+      filter: ['!=', ['get', 'favorite'], true],
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': ['get', 'color'], 'line-width': 4 },
+    },
+    {
+      id: 'voybus-route-favorite-outline', type: 'line', source: routeSourceId,
+      filter: ['==', ['get', 'favorite'], true],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': theme.paper, 'line-width': 11 },
+    },
+    {
+      id: 'voybus-route-favorite', type: 'line', source: routeSourceId,
+      filter: ['==', ['get', 'favorite'], true],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': ['get', 'color'], 'line-width': 7 },
     },
     {
       id: stopLayerIds[0]!, type: 'symbol', source: stopSourceId, minzoom: stopFadeZoom,
@@ -92,6 +106,7 @@ export function mapOverlayData(
   routes: MapRoute[] | undefined,
   selectedStopId: number | undefined,
   routeFallback: string,
+  favoriteLineIds?: ReadonlySet<number>,
 ): { stops: StopFeatures; routes: RouteFeatures } {
   const colors = new Map<number, string>();
   const stopFeatures: StopFeatures = { type: 'FeatureCollection', features: [] };
@@ -112,7 +127,9 @@ export function mapOverlayData(
     if (!route.geometria || route.geometria.coordinates.length < 2) continue;
     const color = isGtfsColor(route.color) ? route.color : colors.get(route.linea_id) ?? routeFallback;
     routeFeatures.features.push({
-      type: 'Feature', id: route.id, properties: { color }, geometry: route.geometria,
+      type: 'Feature', id: route.id,
+      properties: { color, favorite: !!favoriteLineIds?.has(route.linea_id) },
+      geometry: route.geometria,
     });
   }
   return { stops: stopFeatures, routes: routeFeatures };

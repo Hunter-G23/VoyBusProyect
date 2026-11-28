@@ -6,6 +6,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { light, useTheme } from "./theme";
 import { useLanguage } from "./i18n";
+import { usePreferences } from "./preferences";
 import { focusRing, motion, ScalePressable, useDelayedLoading, useFadeSlideEntrance, useNativeDriver, useReducedMotion, type PressState } from "./motion";
 import type { Line, LineStatus } from "./types";
 
@@ -32,15 +33,18 @@ export const styles = StyleSheet.create({
 export type IconName = React.ComponentProps<typeof Ionicons>["name"];
 export function useStyles() {
   const theme = useTheme();
+  const { textScale } = usePreferences();
+  const scale = (size: number) => Math.round(size * textScale);
   return {
     ...styles,
     page: { ...styles.page, minWidth: 0, paddingHorizontal: 16 },
-    title: { ...styles.title, color: theme.ink, fontFamily: theme.fonts.bold, fontWeight: theme.fonts.bold ? undefined : styles.title.fontWeight },
-    section: { ...styles.section, color: theme.ink, fontFamily: theme.fonts.bold, fontWeight: theme.fonts.bold ? undefined : styles.section.fontWeight, flexShrink: 1 },
-    body: { ...styles.body, color: theme.ink, fontFamily: theme.fonts.body },
-    subtitle: { ...styles.subtitle, color: theme.muted, fontFamily: theme.fonts.body },
-    small: { ...styles.small, color: theme.muted, fontFamily: theme.fonts.body },
-    label: { ...styles.label, color: theme.ink, fontFamily: theme.fonts.semibold },
+    title: { ...styles.title, fontSize: scale(styles.title.fontSize), lineHeight: scale(styles.title.lineHeight), color: theme.ink, fontFamily: theme.fonts.bold, fontWeight: theme.fonts.bold ? undefined : styles.title.fontWeight },
+    section: { ...styles.section, fontSize: scale(styles.section.fontSize), lineHeight: scale(styles.section.lineHeight), color: theme.ink, fontFamily: theme.fonts.bold, fontWeight: theme.fonts.bold ? undefined : styles.section.fontWeight, flexShrink: 1 },
+    body: { ...styles.body, fontSize: scale(styles.body.fontSize), lineHeight: scale(styles.body.lineHeight), color: theme.ink, fontFamily: theme.fonts.body },
+    subtitle: { ...styles.subtitle, fontSize: scale(styles.subtitle.fontSize), lineHeight: scale(styles.subtitle.lineHeight), color: theme.muted, fontFamily: theme.fonts.body },
+    small: { ...styles.small, fontSize: scale(styles.small.fontSize), lineHeight: scale(styles.small.lineHeight), color: theme.muted, fontFamily: theme.fonts.body },
+    label: { ...styles.label, fontSize: scale(styles.label.fontSize), ...(textScale === 1 ? {} : { lineHeight: scale(22) }), color: theme.ink, fontFamily: theme.fonts.semibold },
+    code: { ...styles.code, fontSize: scale(styles.code.fontSize) },
     row: { ...styles.row, flexWrap: "wrap" as const },
     grow: { flex: 1, minWidth: 0 },
     list: { ...styles.list, borderTopColor: theme.edge },
@@ -52,6 +56,7 @@ export function Segmented<T extends string | number>({ label, options, value, on
   label: string; options: { value: T; label: string }[]; value: T; onChange: (value: T) => void; disabled?: boolean; compact?: boolean;
 }) {
   const theme = useTheme();
+  const { textScale } = usePreferences();
   return <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
     {options.map((option) => <ScalePressable key={option.value} accessibilityRole="radio"
       accessibilityLabel={option.label} accessibilityState={{ checked: option.value === value, disabled }}
@@ -61,7 +66,7 @@ export function Segmented<T extends string | number>({ label, options, value, on
         backgroundColor: option.value === value ? theme.action : pressed ? theme.surface : theme.paper,
         flexDirection: "row", alignItems: "center", gap: 6, maxWidth: "100%" }, focusRing(focused, theme.action)]}>
       {!compact && <Icon name={option.value === value ? "radio-button-on" : "radio-button-off"} size={18} color={option.value === value ? theme.onAction : theme.ink} />}
-      <Text style={{ color: option.value === value ? theme.onAction : theme.ink, fontFamily: theme.fonts.semibold, fontSize: compact ? 14 : 16, flexShrink: 1 }}>{option.label}</Text>
+      <Text style={{ color: option.value === value ? theme.onAction : theme.ink, fontFamily: theme.fonts.semibold, fontSize: Math.round((compact ? 14 : 16) * textScale), flexShrink: 1 }}>{option.label}</Text>
     </ScalePressable>)}
   </View>;
 }

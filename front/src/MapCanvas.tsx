@@ -5,6 +5,7 @@ import type { MapCanvasProps as BaseMapCanvasProps } from './mapTypes';
 import { Notice } from './ui';
 import { useTheme } from './theme';
 import { useLanguage } from './i18n';
+import { usePreferences } from './preferences';
 import { useNativeDriver, useReducedMotion } from './motion';
 import { isMappablePosition, vehicleMarker, vehicleMarkerCss, vehicleMarkerTheme } from './mapMarker';
 import { mapPalette, mapPaletteScript } from './mapStyle';
@@ -12,14 +13,20 @@ import { isVehicleMapId, mapOverlayData, mapOverlayScript, mapSelectionMessage, 
 import { MapLoading } from './MapLoading';
 import './i18n/map';
 
-export type MapCanvasProps = BaseMapCanvasProps & { onClearSelection?: () => void };
+export type MapCanvasProps = BaseMapCanvasProps & {
+  onClearSelection?: () => void;
+  favoriteLineIds?: ReadonlySet<number>;
+  electricOnly?: boolean;
+};
 
 export function MapCanvas({
   vehicles, onSelectVehicle, selectedVehicleId, stops, routes, selectedStopId, onSelectStop, onClearSelection, focusTarget,
-  revealVehicles, userLocation, cameraTarget, onZoomBandChange, bottomInset = 0,
+  revealVehicles, userLocation, cameraTarget, onZoomBandChange, bottomInset = 0, favoriteLineIds, electricOnly,
 }: MapCanvasProps) {
   const theme = useTheme();
   const reduced = useReducedMotion();
+  const { showElectricOnly } = usePreferences();
+  const filterElectric = electricOnly ?? showElectricOnly;
   const { t, language } = useLanguage();
   const label = t('map.canvas');
   const loadingLabel = t('map.loading');
@@ -34,8 +41,8 @@ export function MapCanvas({
   const onZoomBandRef = useRef(onZoomBandChange);
   onZoomBandRef.current = onZoomBandChange;
   const overlays = useMemo(
-    () => mapOverlayData(stops, routes, selectedStopId, theme.action),
-    [stops, routes, selectedStopId, theme.action],
+    () => mapOverlayData(stops, routes, selectedStopId, theme.action, favoriteLineIds),
+    [stops, routes, selectedStopId, theme.action, favoriteLineIds],
   );
   const focus = useMemo(() => mapStopFocus(overlays.stops, focusTarget), [overlays.stops, focusTarget]);
   const [ready, setReady] = useState(false);
@@ -161,12 +168,12 @@ export function MapCanvas({
 
   useEffect(() => {
     if (!loaded) return;
-    const markers = vehicles.flatMap((vehicle) => isVehicleMapId(vehicle.servicio_id) && isMappablePosition(vehicle.posicion)
+    const markers = vehicles.flatMap((vehicle) => (!filterElectric || !!vehicle.electrica) && isVehicleMapId(vehicle.servicio_id) && isMappablePosition(vehicle.posicion)
       ? [{ servicio_id: vehicle.servicio_id, posicion: vehicle.posicion, marker: vehicleMarker(vehicle, t) }]
       : []);
     const selected = isVehicleMapId(selectedVehicleId) ? selectedVehicleId : null;
     webView.current?.injectJavaScript(`window.updateVehicles?.(${JSON.stringify(markers)},${JSON.stringify(selected)},${!!revealVehicles});true;`);
-  }, [vehicles, selectedVehicleId, revealVehicles, loaded, t]);
+  }, [vehicles, selectedVehicleId, revealVehicles, filterElectric, loaded, t]);
 
   function failed() { setLoading(false); setShowOverlay(false); setError(t('map.error')); }
   function open(url: string) {
