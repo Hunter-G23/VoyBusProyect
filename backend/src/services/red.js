@@ -2,10 +2,10 @@ const { fail, positiveId } = require("../utils/errors");
 const { lineColumns, hasMapPosition, publishLine } = require("./lineState");
 const { FRESHNESS_MS } = require("./mapTraffic");
 function redService(db, traffic, visibleLines, config, now) {
+  const catalog = db.prepare(`SELECT ${lineColumns} FROM linea ORDER BY codigo`);
   function lines(todas = false) {
     const visible = visibleLines();
-    return db
-      .prepare(`SELECT ${lineColumns} FROM linea ORDER BY codigo`)
+    return catalog
       .all()
       .map((line) => publishLine(line, visible))
       .filter((line) => todas || line.estado === "activa"); // RF04
@@ -13,8 +13,8 @@ function redService(db, traffic, visibleLines, config, now) {
 
   return {
     lines,
-    map() {
-      return traffic.map(lines(true));
+    mapJson() {
+      return traffic.mapJson(lines(true));
     },
     arrivals(value) {
       return traffic.arrivals(value, now());

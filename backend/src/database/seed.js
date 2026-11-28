@@ -1,11 +1,11 @@
-const bcrypt = require("bcryptjs");
 const { transaction, openDatabase, migrate } = require("./db");
 const demoPassword = "VoyBusDemo2026!";
+// Precomputed for the public demo password so setup can remain synchronous.
+const hash = "scrypt$32768$8$1$81bae1200c10a627790af61013258912$d032b4ffb15520971078f5c93c2a6c33aad79c53d9413a2479c322897face87a";
 function seed(db) {
   if (process.env.NODE_ENV === "production")
     throw new Error("Los datos ficticios no deben cargarse en producción.");
   const data = require("./data/antofagasta.json");
-  const hash = bcrypt.hashSync(demoPassword, 12);
   const now = new Date().toISOString();
   transaction(db, () => {
     const user = db.prepare(

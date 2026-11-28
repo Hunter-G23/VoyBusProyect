@@ -1,11 +1,12 @@
-const bcrypt = require("bcryptjs");
+const { performance } = require("node:perf_hooks");
+const { setTimeout: delay } = require("node:timers/promises");
+const passwords = require("./passwords");
 const jwt = require("jsonwebtoken");
 const { fail } = require("../utils/errors");
 const { transaction } = require("../database/db");
 const { sessionDuration, signSession } = require("./session");
 const { phoneService, normalizePhone } = require("./auth-phone");
 const { emailService } = require("./auth-email");
-const dummyHash = bcrypt.hashSync("credenciales-ficticias-de-comparacion", 12);
 function normalizeEmail(value) {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
 }
@@ -314,7 +315,7 @@ function authService(db, repo, config, verifyGoogle = verifyGoogleIdToken) {
       if (Object.hasOwn(body, "rol"))
         errors.rol = "El registro público solo crea pasajeros.";
       check(errors);
-      const hash = await bcrypt.hash(password, 12);
+      const hash = await passwords.hashPassword(password);
       let result;
       try {
         result = db
@@ -333,27 +334,58 @@ function authService(db, repo, config, verifyGoogle = verifyGoogleIdToken) {
     },
     async login(body) {
       // RF02
-      const user = repo.userByEmail(normalizeEmail(body.correo));
-      const valid = await bcrypt.compare(
-        typeof body.contrasena === "string" ? body.contrasena : "",
-        user?.password_hash || dummyHash,
-      );
-      const current =
-        user &&
-        db
-          .prepare(
-            "SELECT activo,password_hash,sesion_version FROM usuario WHERE id=?",
-          )
-          .get(user.id);
-      if (
-        !current?.activo ||
-        !user.password_hash ||
-        !valid ||
-        current.password_hash !== user.password_hash ||
-        current.sesion_version !== user.sesion_version
-      )
+      const start = performance.now();
+      async function rejectLogin() {
+        // Cover the bcrypt cost of a legacy account even for an unknown email.
+        const remaining = 450 - (performance.now() - start);
+        if (remaining > 0) await delay(remaining);
         invalidCredentials();
-      return session(user.id, current.sesion_version);
+      }
+      const user = repo.userByEmail(normalizeEmail(body.correo));
+      const password =
+        typeof body.contrasena === "string" ? body.contrasena : "";
+      const hash = user?.password_hash;
+      const acceptedLength = Buffer.byteLength(password) <= 72;
+      const valid = await passwords.verifyPassword(
+        acceptedLength ? password : "",
+        acceptedLength ? hash ?? undefined : undefined,
+      );
+      if (!user?.activo || !hash || !valid || !acceptedLength)
+        return rejectLogin();
+
+      const select = db.prepare(
+        "SELECT activo,password_hash,sesion_version FROM usuario WHERE id=?",
+      );
+      const sameSession = (current) =>
+        current?.activo && current.sesion_version === user.sesion_version;
+      let current = select.get(user.id);
+      if (!sameSession(current)) return rejectLogin();
+      if (passwords.isLegacy(hash) && current.password_hash === hash) {
+        const upgraded = await passwords.hashPassword(password);
+        const result = db
+          .prepare(
+            `UPDATE usuario SET password_hash=?
+           WHERE id=? AND password_hash=? AND sesion_version=? AND activo=1`,
+          )
+          .run(upgraded, user.id, hash, user.sesion_version);
+        if (result.changes) return session(user.id, user.sesion_version);
+        current = select.get(user.id);
+      }
+      if (!sameSession(current)) return rejectLogin();
+      if (current.password_hash !== hash) {
+        // A concurrent login can migrate the same credential without revoking sessions.
+        const migrated = current.password_hash;
+        if (
+          !passwords.isLegacy(hash) ||
+          !migrated?.startsWith("scrypt$") ||
+          !(await passwords.verifyPassword(password, migrated))
+        )
+          return rejectLogin();
+        current = select.get(user.id);
+        if (!sameSession(current) || current.password_hash !== migrated)
+          return rejectLogin();
+      }
+      return session(user.id, user.sesion_version);
     },
     logout: revokeSessions,
     closeSessions(id) {
@@ -372,7 +404,7 @@ function authService(db, repo, config, verifyGoogle = verifyGoogleIdToken) {
         if (
           typeof password !== "string" ||
           Buffer.byteLength(password) > 72 ||
-          !(await bcrypt.compare(password, user.password_hash))
+          !(await passwords.verifyPassword(password, user.password_hash))
         )
           fail(401, "CONTRASENA_INCORRECTA", "La contraseña no es correcta.");
       }
@@ -415,7 +447,7 @@ function authService(db, repo, config, verifyGoogle = verifyGoogleIdToken) {
         .get(id);
       if (
         previous.password_hash !== null &&
-        !(await bcrypt.compare(
+        !(await passwords.verifyPassword(
           typeof body.actual === "string" ? body.actual : "",
           previous.password_hash,
         ))
@@ -428,7 +460,7 @@ function authService(db, repo, config, verifyGoogle = verifyGoogleIdToken) {
       const errors = {};
       validatePassword(body.nueva, body.confirmacion, errors, "nueva");
       check(errors);
-      const hash = await bcrypt.hash(body.nueva, 12);
+      const hash = await passwords.hashPassword(body.nueva);
       // Compare-and-swap: a concurrent password change cannot reuse the old credentials.
       const result = db
         .prepare(

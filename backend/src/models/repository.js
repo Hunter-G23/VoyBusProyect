@@ -1,9 +1,7 @@
 function repository(db) {
-  return {
-    activeVehicles: (linkable = false) =>
-      db
-        .prepare(
-          `SELECT s.id AS servicio_id,v.codigo_vinculacion AS vehiculo,l.codigo AS linea,
+  const vehicleQuery = (linkable) =>
+    db.prepare(
+      `SELECT s.id AS servicio_id,v.codigo_vinculacion AS vehiculo,l.codigo AS linea,
       s.recorrido_id,r.sentido,p.latitud,p.longitud,p.medida_en,p.origen
       FROM servicio s JOIN vehiculo v ON v.id=s.vehiculo_id
       JOIN recorrido r ON r.id=s.recorrido_id JOIN linea l ON l.id=r.linea_id
@@ -18,8 +16,12 @@ function repository(db) {
       )`
           : ""
       } ORDER BY v.codigo_vinculacion`,
-        )
-        .all(),
+    );
+  const vehicles = vehicleQuery(false);
+  const linkableVehicles = vehicleQuery(true);
+  return {
+    activeVehicles: (linkable = false) =>
+      (linkable ? linkableVehicles : vehicles).all(),
     routeStops: (recorridoId) =>
       db
         .prepare(
