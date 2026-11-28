@@ -1,0 +1,377 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Text, View } from 'react-native';
+import { ApiError } from './api';
+import {
+  buildUsersPath,
+  createDriver,
+  isFlagActive,
+  updateUser,
+  type AdminUser,
+  type AdminUsersResponse,
+  type UserRole,
+} from './adminApi';
+import { useLanguage } from './i18n';
+import './i18n/admin';
+import { useTheme } from './theme';
+import { Back, Button, Empty, Field, Notice, Segmented, SkeletonRows, useStyles } from './ui';
+import { useResource } from './useResource';
+
+const roles: UserRole[] = ['pasajero', 'conductor', 'administrador'];
+
+function roleLabelKey(role: UserRole): string {
+  return role === 'conductor' ? 'common.driver' : role === 'administrador' ? 'common.administrator' : 'common.passenger';
+}
+
+export function AdminUsers({ onBack }: { onBack?: () => void }) {
+  const { t } = useLanguage();
+  const styles = useStyles();
+  const [search, setSearch] = useState('');
+  const [debounced, setDebounced] = useState('');
+  const [roleFilter, setRoleFilter] = useState<UserRole | ''>('');
+  const [statusFilter, setStatusFilter] = useState<'' | '1' | '0'>('');
+  const [page, setPage] = useState(1);
+
+  const [showCreate, setShowCreate] = useState(false);
+  const [driverName, setDriverName] = useState('');
+  const [driverEmail, setDriverEmail] = useState('');
+  const [driverPassword, setDriverPassword] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState('');
+  const [createFields, setCreateFields] = useState<Record<string, string>>({});
+  const [banner, setBanner] = useState('');
+  const createLock = useRef(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebounced(search);
+      setPage(1);
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const path = buildUsersPath({ q: debounced, rol: roleFilter, activo: statusFilter, pagina: page });
+  const users = useResource<AdminUsersResponse>(path);
+
+  async function submitDriver() {
+    if (createLock.current) return;
+    const nombre = driverName.trim();
+    const correo = driverEmail.trim();
+    if (!nombre || !correo || driverPassword.length < 8) {
+      setCreateError(t('admin.users.requiredFields'));
+      return;
+    }
+    createLock.current = true;
+    setCreating(true);
+    setCreateError('');
+    setCreateFields({});
+    setBanner('');
+    try {
+      const res = await createDriver({ nombre, correo, contrasena: driverPassword });
+      setDriverName('');
+      setDriverEmail('');
+      setDriverPassword('');
+      setShowCreate(false);
+      setBanner(t('admin.users.driverCreated', { name: res.usuario?.nombre ?? nombre }));
+      await users.reload();
+    } catch (reason) {
+      if (reason instanceof ApiError) setCreateFields(reason.fields);
+      setCreateError((reason as Error).message);
+    } finally {
+      createLock.current = false;
+      setCreating(false);
+    }
+  }
+
+  const list = users.data?.usuarios ?? [];
+  const totalPages = users.data?.paginas ?? (users.data?.total && users.data?.por_pagina
+    ? Math.max(1, Math.ceil(users.data.total / users.data.por_pagina))
+    : undefined);
+  const hasPrev = page > 1;
+  const hasNext = totalPages ? page < totalPages : false;
+
+  return (
+    <View style={{ gap: 16 }}>
+      {onBack && <Back onPress={onBack} />}
+      <Text accessibilityRole="header" style={styles.title}>{t('admin.users.title')}</Text>
+      <Text style={styles.subtitle}>{t('admin.users.intro')}</Text>
+
+      <Button
+        title={t('admin.users.newDriver')}
+        secondary={showCreate}
+        expanded={showCreate}
+        disabled={creating}
+        onPress={() => {
+          setShowCreate((prev) => !prev);
+          setCreateError('');
+          setCreateFields({});
+        }}
+      />
+
+      {showCreate && (
+        <View style={styles.panel}>
+          <Field
+            label={t('admin.users.driverName')}
+            value={driverName}
+            onChangeText={setDriverName}
+            error={createFields.nombre}
+            editable={!creating}
+            autoComplete="name"
+          />
+          <Field
+            label={t('admin.users.driverEmail')}
+            value={driverEmail}
+            onChangeText={setDriverEmail}
+            error={createFields.correo}
+            editable={!creating}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoComplete="email"
+          />
+          <Field
+            label={t('admin.users.driverPassword')}
+            value={driverPassword}
+            onChangeText={setDriverPassword}
+            error={createFields.contrasena}
+            editable={!creating}
+            secureTextEntry
+            autoCapitalize="none"
+          />
+          <Text style={styles.small}>{t('admin.users.driverPasswordHelp')}</Text>
+          {!!createError && <Notice message={createError} />}
+          <View style={styles.row}>
+            <Button
+              title={t('admin.users.createDriverSubmit')}
+              busy={creating}
+              onPress={() => void submitDriver()}
+              style={styles.grow}
+            />
+            <Button
+              title={t('common.cancel')}
+              secondary
+              disabled={creating}
+              onPress={() => {
+                setShowCreate(false);
+                setCreateError('');
+                setCreateFields({});
+              }}
+            />
+          </View>
+        </View>
+      )}
+
+      {!!banner && <Notice kind="success" message={banner} />}
+
+      <Field
+        label={t('admin.users.search')}
+        placeholder={t('admin.users.searchPlaceholder')}
+        value={search}
+        onChangeText={setSearch}
+        autoCapitalize="none"
+      />
+
+      <Segmented
+        label={t('admin.users.roleFilter')}
+        compact
+        value={roleFilter}
+        onChange={(value) => {
+          setRoleFilter(value);
+          setPage(1);
+        }}
+        options={[
+          { value: '', label: t('admin.all') },
+          { value: 'pasajero', label: t('common.passenger') },
+          { value: 'conductor', label: t('common.driver') },
+          { value: 'administrador', label: t('common.administrator') },
+        ]}
+      />
+
+      <Segmented
+        label={t('admin.users.statusFilter')}
+        compact
+        value={statusFilter}
+        onChange={(value) => {
+          setStatusFilter(value);
+          setPage(1);
+        }}
+        options={[
+          { value: '', label: t('admin.all') },
+          { value: '1', label: t('admin.onlyActive') },
+          { value: '0', label: t('admin.onlyInactive') },
+        ]}
+      />
+
+      {users.loading && !users.data && !users.error && <SkeletonRows count={4} />}
+      {!!users.error && <Notice message={users.error} stale={!!users.data} retry={users.reload} />}
+      {users.data && list.length === 0 && (
+        <Empty title={t('admin.users.empty')} text={t('admin.users.emptyHelp')} />
+      )}
+
+      {list.map((user) => (
+        <UserRow
+          key={user.id}
+          user={user}
+          onUpdated={async () => {
+            await users.reload();
+          }}
+        />
+      ))}
+
+      {(hasPrev || hasNext) && (
+        <View style={[styles.row, { justifyContent: 'space-between' }]}>
+          <Button
+            title={t('admin.prevPage')}
+            secondary
+            disabled={!hasPrev || users.loading}
+            onPress={() => setPage((p) => Math.max(1, p - 1))}
+          />
+          <Text style={styles.small}>
+            {totalPages ? t('admin.pageOf', { page, pages: totalPages }) : t('admin.pageNumber', { page })}
+          </Text>
+          <Button
+            title={t('admin.nextPage')}
+            secondary
+            disabled={!hasNext || users.loading}
+            onPress={() => setPage((p) => p + 1)}
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+
+function UserRow({ user, onUpdated }: { user: AdminUser; onUpdated: () => Promise<void> }) {
+  const { t } = useLanguage();
+  const theme = useTheme();
+  const styles = useStyles();
+  const active = isFlagActive(user.activo);
+  const [selectedRole, setSelectedRole] = useState<UserRole>(user.rol);
+  const [confirmKind, setConfirmKind] = useState<'toggle' | 'role' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  const lock = useRef(false);
+
+  useEffect(() => {
+    setSelectedRole(user.rol);
+  }, [user.rol]);
+
+  async function applyChange(kind: 'toggle' | 'role') {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    setSaved(false);
+    try {
+      const payload = kind === 'toggle' ? { activo: !active } : { rol: selectedRole };
+      await updateUser(user.id, payload);
+      setConfirmKind(null);
+      setSaved(true);
+      await onUpdated();
+    } catch (reason) {
+      setError((reason as Error).message);
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <View testID={`admin-user-${user.id}`} style={[styles.panel, { borderWidth: 1, borderColor: theme.edge }]}>
+      <View style={[styles.row, { justifyContent: 'space-between' }]}>
+        <View style={styles.grow}>
+          <Text style={styles.label}>{user.nombre}</Text>
+          <Text style={styles.small}>{user.correo || user.telefono || t('admin.users.noContact')}</Text>
+        </View>
+        <View
+          style={{
+            paddingHorizontal: 8,
+            paddingVertical: 4,
+            borderRadius: 6,
+            backgroundColor: active ? theme.activeSurface : theme.inactiveSurface,
+          }}
+        >
+          <Text
+            style={{
+              fontFamily: theme.fonts.semibold,
+              fontSize: 13,
+              color: active ? theme.activeInk : theme.error,
+            }}
+          >
+            {active ? t('admin.statusActive') : t('admin.statusInactive')}
+          </Text>
+        </View>
+      </View>
+
+      <Segmented
+        label={t('admin.users.roleSelector', { name: user.nombre })}
+        compact
+        value={selectedRole}
+        disabled={busy}
+        onChange={(value) => {
+          setSelectedRole(value);
+          setConfirmKind(null);
+          setError('');
+          setSaved(false);
+        }}
+        options={roles.map((role) => ({ value: role, label: t(roleLabelKey(role)) }))}
+      />
+
+      {!!error && <Notice message={error} />}
+      {saved && <Notice kind="success" message={t('admin.users.updated')} />}
+
+      {confirmKind ? (
+        <View style={{ gap: 10 }}>
+          <Notice
+            kind="info"
+            message={
+              confirmKind === 'role'
+                ? t('admin.users.confirmRole', { name: user.nombre, role: t(roleLabelKey(selectedRole)) })
+                : active
+                  ? t('admin.users.confirmDeactivate', { name: user.nombre })
+                  : t('admin.users.confirmActivate', { name: user.nombre })
+            }
+          />
+          <View style={styles.row}>
+            <Button
+              title={t('admin.confirmAction')}
+              busy={busy}
+              onPress={() => void applyChange(confirmKind)}
+              style={styles.grow}
+            />
+            <Button
+              title={t('common.cancel')}
+              secondary
+              disabled={busy}
+              onPress={() => setConfirmKind(null)}
+            />
+          </View>
+        </View>
+      ) : (
+        <View style={styles.row}>
+          <Button
+            title={t('admin.users.changeRole')}
+            secondary
+            disabled={busy || selectedRole === user.rol}
+            onPress={() => {
+              setError('');
+              setSaved(false);
+              setConfirmKind('role');
+            }}
+            style={styles.grow}
+          />
+          <Button
+            title={active ? t('admin.deactivate') : t('admin.activate')}
+            secondary
+            disabled={busy}
+            onPress={() => {
+              setError('');
+              setSaved(false);
+              setConfirmKind('toggle');
+            }}
+            style={styles.grow}
+          />
+        </View>
+      )}
+    </View>
+  );
+}
