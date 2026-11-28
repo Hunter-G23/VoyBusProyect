@@ -1,5 +1,5 @@
 ﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Linking, StyleSheet, View } from 'react-native';
+import { Animated, Easing, Linking, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import type { MapCanvasProps as BaseMapCanvasProps } from './mapTypes';
 import { Notice } from './ui';
@@ -7,8 +7,9 @@ import { useTheme } from './theme';
 import { useLanguage } from './i18n';
 import { useNativeDriver, useReducedMotion } from './motion';
 import { isMappablePosition, vehicleMarker, vehicleMarkerCss, vehicleMarkerTheme } from './mapMarker';
-import { mapPaletteScript } from './mapStyle';
+import { mapPalette, mapPaletteScript } from './mapStyle';
 import { isVehicleMapId, mapOverlayData, mapOverlayScript, mapSelectionMessage, mapStopFocus, stopLayerIds, vehicleDotZoom, vehicleFullZoom } from './mapLayers';
+import { MapLoading } from './MapLoading';
 import './i18n/map';
 
 export type MapCanvasProps = BaseMapCanvasProps & { onClearSelection?: () => void };
@@ -45,7 +46,7 @@ export function MapCanvas({
   const [attempt, setAttempt] = useState(0);
   const mapOpacity = useRef(new Animated.Value(0)).current;
   const markerTheme = vehicleMarkerTheme(theme);
-  const bg = theme.background;
+  const bg = mapPalette(theme.scheme).land;
   const paletteFn = mapPaletteScript(theme.scheme);
   const overlayFn = mapOverlayScript(theme);
 
@@ -190,23 +191,7 @@ export function MapCanvas({
 
   return (
     <View style={{ flex: 1, minHeight: 0, minWidth: 0, position: 'relative', backgroundColor: bg }}>
-      {showOverlay && !error && (
-        <View
-          testID="map-loading-overlay"
-          accessibilityRole="progressbar"
-          accessibilityLabel={loadingLabel}
-          accessibilityState={{ busy: loading }}
-          pointerEvents="none"
-          style={[StyleSheet.absoluteFill, { backgroundColor: bg, overflow: 'hidden' }]}
-        >
-          <View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: '28%', backgroundColor: theme.sea, opacity: 0.45 }} />
-          <View style={{ position: 'absolute', top: '16%', left: '34%', width: '48%', height: 14, borderRadius: 7, backgroundColor: theme.edge }} />
-          <View style={{ position: 'absolute', top: '26%', left: '36%', width: '28%', height: 56, borderRadius: 10, backgroundColor: theme.surface }} />
-          <View style={{ position: 'absolute', top: '26%', left: '68%', width: '22%', height: 56, borderRadius: 10, backgroundColor: theme.surface }} />
-          <View style={{ position: 'absolute', top: '42%', left: '32%', width: '56%', height: 10, borderRadius: 5, backgroundColor: theme.edge }} />
-          <View style={{ position: 'absolute', top: '50%', left: '36%', width: '44%', height: 48, borderRadius: 10, backgroundColor: theme.surface }} />
-        </View>
-      )}
+      {showOverlay && !error && <MapLoading loading={loading} />}
       <Animated.View
         pointerEvents={loaded ? 'auto' : 'none'}
         style={{ flex: 1, minHeight: 0, overflow: 'hidden', backgroundColor: bg, opacity: mapOpacity }}

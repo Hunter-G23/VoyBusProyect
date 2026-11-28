@@ -1,5 +1,5 @@
 ﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import { AttributionControl, Map as LibreMap, Marker, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { MapCanvasProps as BaseMapCanvasProps } from './mapTypes';
@@ -8,11 +8,12 @@ import { useTheme } from './theme';
 import { useLanguage } from './i18n';
 import { useReducedMotion } from './motion';
 import { isMappablePosition, vehicleMarker, vehicleMarkerCss, vehicleMarkerTheme } from './mapMarker';
-import { applyMapPalette } from './mapStyle';
+import { applyMapPalette, mapPalette } from './mapStyle';
 import {
   emptyMapFeatures, isVehicleMapId, mapOverlayData, mapOverlayLayers, mapStopFocus, routeSourceId,
   stopImageScript, stopLayerIds, stopMinZoom, stopSourceId, stopTouchRadius, zoomBand,
 } from './mapLayers';
+import { MapLoading } from './MapLoading';
 import './i18n/map';
 
 export type MapCanvasProps = BaseMapCanvasProps & { onClearSelection?: () => void };
@@ -266,7 +267,7 @@ export function MapCanvas({
     map.current?.setPadding({ top: 0, right: 0, left: 0, bottom: bottomInset });
   }, [bottomInset, attempt, theme.scheme, failure, label, overlayLayers]);
 
-  const bg = theme.background;
+  const bg = mapPalette(theme.scheme).land;
   return (
     <View style={{ flex: 1, minHeight: 0, minWidth: 0, position: 'relative', backgroundColor: bg }}>
       <style>{`${vehicleMarkerCss}${vehicleMarkerTheme(theme)}
@@ -304,23 +305,7 @@ export function MapCanvas({
         }
         .maplibregl-ctrl-attrib-button:focus-visible,
         .maplibregl-ctrl-attrib a:focus-visible { outline: 3px solid ${theme.action}; outline-offset: 2px; }`}</style>
-      {showOverlay && !error && (
-        <View
-          testID="map-loading-overlay"
-          accessibilityRole="progressbar"
-          accessibilityLabel={loadingLabel}
-          accessibilityState={{ busy: loading }}
-          pointerEvents="none"
-          style={[StyleSheet.absoluteFill, { backgroundColor: bg, overflow: 'hidden' }]}
-        >
-          <View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: '28%', backgroundColor: theme.sea, opacity: 0.45 }} />
-          <View style={{ position: 'absolute', top: '16%', left: '34%', width: '48%', height: 14, borderRadius: 7, backgroundColor: theme.edge }} />
-          <View style={{ position: 'absolute', top: '26%', left: '36%', width: '28%', height: 56, borderRadius: 10, backgroundColor: theme.surface }} />
-          <View style={{ position: 'absolute', top: '26%', left: '68%', width: '22%', height: 56, borderRadius: 10, backgroundColor: theme.surface }} />
-          <View style={{ position: 'absolute', top: '42%', left: '32%', width: '56%', height: 10, borderRadius: 5, backgroundColor: theme.edge }} />
-          <View style={{ position: 'absolute', top: '50%', left: '36%', width: '44%', height: 48, borderRadius: 10, backgroundColor: theme.surface }} />
-        </View>
-      )}
+      {showOverlay && !error && <MapLoading loading={loading} />}
       <div
         ref={container}
         className="voybus-map"
