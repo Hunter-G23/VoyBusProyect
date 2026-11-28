@@ -83,7 +83,7 @@ test("RF01 crea, normaliza, oculta secretos y permite autenticación persistida"
   const stored = db
     .prepare("SELECT * FROM usuario WHERE id=?")
     .get(result.data.usuario.id);
-  assert.match(stored.password_hash, /^\$2[aby]\$12\$/);
+  assert.match(stored.password_hash, /^scrypt\$32768\$8\$1\$[0-9a-f]{32}\$[0-9a-f]{64}$/);
   const second = openDatabase(path.join(temp, "test.db"));
   assert.ok(
     second
@@ -169,6 +169,32 @@ test("RF02 credenciales inválidas e inactivas usan un mensaje uniforme", async 
   assert.ok(responses.every((x) => x.status === 401));
   assert.deepEqual(responses[0].data, responses[1].data);
   assert.deepEqual(responses[1].data, responses[2].data);
+});
+test("RF02 bcrypt permite dos logins concurrentes y migra a scrypt", async () => {
+  const correo = "legacy@example.test";
+  const legacy = "$2b$12$xeAWNyk/B35YT03mBWJnaO9TZzVkp2rk0F3jIRnMkqVgbX.1e2R1W";
+  db.prepare(
+    "INSERT INTO usuario(nombre,correo,password_hash,rol,creado_en) VALUES('Legacy',?,?,'pasajero',?)",
+  ).run(correo, legacy, new Date().toISOString());
+  const stored = db.prepare("SELECT password_hash,sesion_version FROM usuario WHERE correo=?");
+  const timings = [];
+  for (const email of ["ausente@example.test", correo, "pasajero@example.test"]) {
+    const start = performance.now();
+    const result = await call("POST", "/auth/login", { correo: email, contrasena: "incorrecta" });
+    timings.push(performance.now() - start);
+    assert.equal(result.status, 401);
+    assert.equal(result.data.error.codigo, "CREDENCIALES_INVALIDAS");
+  }
+  assert.ok(Math.max(...timings) - Math.min(...timings) < 100, `Tiempos de login fallido (ms): ${timings}`);
+  assert.equal(stored.get(correo).password_hash, legacy);
+  const login = () => call("POST", "/auth/login", { correo, contrasena: demoPassword });
+  const before = stored.get(correo).sesion_version;
+  assert.deepEqual((await Promise.all([login(), login()])).map((result) => result.status), [200, 200]);
+  const upgraded = stored.get(correo);
+  assert.match(upgraded.password_hash, /^scrypt\$32768\$8\$1\$[0-9a-f]{32}\$[0-9a-f]{64}$/);
+  assert.equal(upgraded.sesion_version, before);
+  assert.equal((await login()).status, 200);
+  assert.equal(stored.get(correo).password_hash, upgraded.password_hash);
 });
 test("RF02 rechaza tokens ausentes, alterados, vencidos y cuentas desactivadas", async () => {
   const expired = jwt.sign({}, config.jwtSecret, {

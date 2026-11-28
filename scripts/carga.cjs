@@ -1,13 +1,19 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { performance } = require("node:perf_hooks");
+const { monitorEventLoopDelay, performance } = require("node:perf_hooks");
 const { openDatabase, migrate } = require("../backend/src/database/db");
 const { seed, demoPassword } = require("../backend/src/database/seed");
 const { createApp } = require("../backend/src/app");
 
 async function main() {
   const selftest = process.argv.includes("--selftest");
+  const names = ["lineas", "mapa", "vehiculos", "llegadas", "login", "viaje"];
+  const solo = process.argv.indexOf("--solo");
+  const selected = names.indexOf(process.argv[solo + 1]);
+  if (solo !== -1 && selected === -1) {
+    throw new Error(`Uso: --solo <${names.join("|")}>`);
+  }
   const clients = selftest ? 2 : 20;
   const count = selftest ? 5 : 100;
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "voybus-carga-"));
@@ -37,7 +43,7 @@ async function main() {
       ["GET /red/paraderos/:id/llegadas", `/red/paraderos/${stop}/llegadas`],
       ["POST /auth/login", "/auth/login", loginOptions],
       ["GET /viaje/actual", "/viaje/actual", { headers: { Authorization: `Bearer ${token}` } }],
-    ];
+    ].filter((_, index) => solo === -1 || index === selected);
     const results = types.map(() => ({ times: [], errors: {} }));
     const jobs = Array.from({ length: count }, () => types.map((_, index) => index)).flat();
     let next = 0;
@@ -58,7 +64,10 @@ async function main() {
         }
       }
     }
+    const delay = monitorEventLoopDelay({ resolution: 10 });
+    delay.enable();
     await Promise.all(Array.from({ length: clients }, worker));
+    delay.disable();
     const percentile = (values, p) => values[Math.ceil(values.length * p) - 1];
     let errors = 0;
     const rows = results.map(({ times, errors: failures }, index) => {
@@ -71,8 +80,8 @@ async function main() {
     const meets = errors === 0 && results.every(({ times }) => percentile(times, .95) <= 2000);
     const report = `# RNF03: prueba de carga\n\nFecha: ${new Date().toISOString()}. Equipo: ${os.type()} ${os.release()}, ${os.arch()}, ${os.cpus()[0].model}, ${Math.round(os.totalmem() / 1024 ** 3)} GiB RAM; Node ${process.version}. Red: loopback HTTP 127.0.0.1, API y clientes en el mismo proceso. Base temporal con seed, GPS simulado desactivado.\n\n${clients} clientes concurrentes, ${count} operaciones por tipo; tiempos en milisegundos, incluyendo lectura de la respuesta. Percentiles por rango más próximo; errores incluidos en los tiempos.\n\n| Operación | p50 | p95 | p99 | Máximo | Errores |\n| --- | ---: | ---: | ---: | ---: | --- |\n${rows.join("\n")}\n\nResultado: **${meets ? "cumple" : "no cumple"}** el criterio aplicado de p95 ≤ 2000 ms y 0 errores en todas las rutas medidas. La ERS establece el límite para catálogo y creación/lectura de solicitudes; esta prueba incluye rutas adicionales y no mide solicitudes ni la propagación a la bandeja (≤ 7 s), que quedan pendientes. Loopback no representa una red real.\n`;
     console.log(report);
-    if (!selftest) fs.writeFileSync(path.join(__dirname, "../docs/entrega3/RNF03-carga.md"), report);
-    if (errors) process.exitCode = 1;
+    console.log(`Modo: ${solo === -1 ? "mixto" : names[selected]}. Retardo del event loop p95: ${(delay.percentile(95) / 1e6).toFixed(2)} ms, máximo: ${(delay.max / 1e6).toFixed(2)} ms.`);
+    if (!meets) process.exitCode = 1;
   } finally {
     if (server) await new Promise((resolve) => server.close(resolve));
     if (db) db.close();

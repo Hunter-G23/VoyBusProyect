@@ -295,16 +295,16 @@ test("v2 cambios de contraseña concurrentes no aceptan dos veces la contraseña
   );
 });
 test("v2 login en curso no obtiene una sesión nueva si su contraseña acaba de cambiar", async (t) => {
-  const bcrypt = require("bcryptjs");
-  const compare = bcrypt.compare;
+  const passwords = require("../src/services/passwords");
+  const verify = passwords.verifyPassword;
   let release,
     first = true;
   let started;
   const waiting = new Promise((resolve) => {
     started = resolve;
   });
-  t.mock.method(bcrypt, "compare", async (...args) => {
-    const valid = await compare(...args);
+  t.mock.method(passwords, "verifyPassword", async (...args) => {
+    const valid = await verify(...args);
     if (!first) return valid;
     first = false;
     return new Promise((resolve) => {

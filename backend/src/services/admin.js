@@ -1,4 +1,4 @@
-const bcrypt = require("bcryptjs");
+const { hashPassword } = require("./passwords");
 const { transaction } = require("../database/db");
 const { fail, positiveId } = require("../utils/errors");
 const { lineColumns, publishLine } = require("./lineState");
@@ -222,7 +222,7 @@ function adminService(db, visibleLines, invalidateNetwork) {
         "SELECT sesion_version FROM usuario WHERE id=? AND activo=1 AND rol='administrador'",
       );
       const version = actor.get(adminId)?.sesion_version;
-      const hash = await bcrypt.hash(password, 12);
+      const hash = await hashPassword(password);
       return transaction(db, () => {
         if (
           version === undefined ||

@@ -1,6 +1,8 @@
-const bcrypt = require("bcryptjs");
+const { randomBytes, scryptSync } = require("node:crypto");
 const password = "FixturePassword2026!";
-const hash = bcrypt.hashSync(password, 12);
+const salt = randomBytes(16);
+const key = scryptSync(password, salt, 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 ** 2 });
+const hash = `scrypt$32768$8$1$${salt.toString("hex")}$${key.toString("hex")}`;
 
 function fixtures(db) {
   const user = db.prepare(

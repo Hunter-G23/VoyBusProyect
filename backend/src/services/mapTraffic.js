@@ -76,9 +76,16 @@ function readNetwork(db) {
       ...stop,
       distancia_m: distances[index],
     }));
+    const visitsByStop = new Map();
+    for (const visit of paraderos) {
+      if (!visitsByStop.has(visit.paradero_id))
+        visitsByStop.set(visit.paradero_id, []);
+      visitsByStop.get(visit.paradero_id).push(visit);
+    }
     routes.set(route.id, {
       metadata: { ...route, geometria, paraderos },
       geometry,
+      visitsByStop,
       direction: geometria && !route.variante ? source.direction_id : null,
     });
   }
@@ -87,6 +94,7 @@ function readNetwork(db) {
 
 function mapTrafficService(db, repo, config) {
   let network;
+  let mapCache;
   const getNetwork = () => (network ??= readNetwork(db));
   const arrivalLines = db.prepare(
     "SELECT id,codigo,color,electrica,estado,modo_estado,activa FROM linea",
@@ -161,6 +169,7 @@ function mapTrafficService(db, repo, config) {
     vehicles,
     invalidateNetwork() {
       network = undefined;
+      mapCache = undefined;
     },
     nextStop(vehicle, date) {
       if (!hasMapPosition(vehicle)) return undefined;
@@ -173,21 +182,27 @@ function mapTrafficService(db, repo, config) {
           ?.paradero_id ?? null
       );
     },
-    map(lineas) {
+    mapJson(lineas) {
+      const key = JSON.stringify(lineas);
+      if (mapCache?.key === key) return mapCache.body;
       const { routes, stops } = getNetwork();
       const colors = new Map(lineas.map(({ id, color }) => [id, color]));
-      return {
-        version: data.version,
-        fuente: data.fuente,
-        lineas,
-        recorridos: Array.from(routes.values(), ({ metadata }) => {
-          const color = colors.get(metadata.linea_id);
-          return color ? { ...metadata, color } : metadata;
+      const body = Buffer.from(
+        JSON.stringify({
+          version: data.version,
+          fuente: data.fuente,
+          lineas,
+          recorridos: Array.from(routes.values(), ({ metadata }) => {
+            const color = colors.get(metadata.linea_id);
+            return color ? { ...metadata, color } : metadata;
+          }),
+          paraderos: Array.from(stops.values(), (stop) =>
+            stopWithLines(stop, lineas),
+          ),
         }),
-        paraderos: Array.from(stops.values(), (stop) =>
-          stopWithLines(stop, lineas),
-        ),
-      };
+      );
+      mapCache = { key, body };
+      return body;
     },
     arrivals(value, date) {
       const { routes, stops } = getNetwork();
@@ -204,14 +219,13 @@ function mapTrafficService(db, repo, config) {
       const llegadas = [];
       for (const vehicle of vehicles(date, lineas)) {
         const route = routes.get(vehicle.recorrido_id);
-        if (!route || !stop.lineIds.has(route.metadata.linea_id)) continue;
+        const visits = route?.visitsByStop.get(id);
+        if (!visits) continue;
         const line = lines.get(route.metadata.linea_id);
         if (suspended(line)) continue;
         const distance = progress(vehicle, route, date);
         if (distance === null) continue;
-        const pending = route.metadata.paraderos.find(
-          (visit) => visit.paradero_id === id && visit.distancia_m > distance,
-        );
+        const pending = visits.find((visit) => visit.distancia_m > distance);
         if (!pending) continue;
         const remaining = pending.distancia_m - distance;
         const segundos = Math.ceil(remaining / SPEED_MPS);
