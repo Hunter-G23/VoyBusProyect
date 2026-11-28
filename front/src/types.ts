@@ -1,7 +1,10 @@
 export type User = {
   id: number;
   nombre: string;
-  correo: string;
+  correo: string | null;
+  telefono: string | null;
+  tiene_contrasena: boolean;
+  google: boolean;
   rol: "pasajero" | "conductor" | "administrador";
   idioma?: "es" | "en";
   tiene_foto?: boolean;

@@ -38,6 +38,7 @@ export default function App() {
 
 type Tab = "lines" | "map" | "favorites" | "trip";
 type Screen = "main" | "profile" | "admin" | "settings";
+type AuthNotice = "sessionExpired" | "googleLinked";
 function SessionApp() {
   const [user, setUser] = useState<User | null>(null);
   const [tab, setTab] = useState<Tab>("lines");
@@ -45,6 +46,7 @@ function SessionApp() {
   const [auth, setAuth] = useState(false);
   const [boot, setBoot] = useState(true);
   const [error, setError] = useState("");
+  const [authNotice, setAuthNotice] = useState<AuthNotice | null>(null);
   const [launched, setLaunched] = useState(false);
   const reduced = useReducedMotion();
   const appIn = useRef(new Animated.Value(0)).current;
@@ -55,9 +57,9 @@ function SessionApp() {
   }
   useEffect(() => {
     setSessionExpired(() => {
-      void session.remove().catch(() => setError(t("common.storageError")));
-      setUser(null); setScreen("main");
-      setError(t("common.sessionExpired"));
+      if (Platform.OS === "web") void api("/auth/logout", {}).catch(() => {});
+      setUser(null); setAuth(false); setScreen("main"); setTab("lines");
+      setError(""); setAuthNotice("sessionExpired");
     });
     let mounted = true;
     api<{ usuario: User }>("/auth/me")
@@ -66,13 +68,13 @@ function SessionApp() {
         /* Public catalog remains available when offline or signed out. */
       })
       .finally(() => { if (mounted) setBoot(false); });
-    return () => { mounted = false; setSessionExpired(() => {}); };
+    return () => { mounted = false; setSessionExpired(); };
   }, []);
   async function logout() {
     try {
       await api("/auth/logout", {});
       await session.remove();
-      setUser(null); setAuth(false); setScreen("main"); setTab("lines"); setError("");
+      setUser(null); setAuth(false); setScreen("main"); setTab("lines"); setError(""); setAuthNotice(null);
     } catch (reason) {
       setError((reason as Error).message);
     }
@@ -82,7 +84,11 @@ function SessionApp() {
       <Animated.View style={{ flex: 1, opacity: appIn,
         transform: reduced ? [] : [{ translateY: appIn.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }}>
         <Shell user={user} setUser={setUser} tab={tab} setTab={setTab} screen={screen} setScreen={setScreen}
-          auth={auth} setAuth={setAuth} boot={boot} error={error} clearError={() => setError("")} logout={logout} />
+          auth={auth} setAuth={setAuth} boot={boot} error={error} authNotice={authNotice}
+          onAuthDone={(value, linked) => {
+            setUser(value); setAuth(false); setScreen("main"); setError("");
+            setAuthNotice(linked ? "googleLinked" : null);
+          }} logout={logout} />
       </Animated.View>
       {!launched && <Launch ready={!boot} onExit={reveal} onDone={() => setLaunched(true)} />}
     </View>
@@ -92,7 +98,8 @@ function SessionApp() {
 type ShellProps = {
   user: User | null; setUser: (user: User) => void; tab: Tab; setTab: (tab: Tab) => void;
   screen: Screen; setScreen: (screen: Screen) => void; auth: boolean; setAuth: (auth: boolean) => void;
-  boot: boolean; error: string; clearError: () => void; logout: () => Promise<void>;
+  boot: boolean; error: string; authNotice: AuthNotice | null;
+  onAuthDone: (value: User, linked?: boolean) => void; logout: () => Promise<void>;
 };
 const DismissArea = Platform.OS === "web" ? View : Pressable;
 const dismissAreaProps = Platform.OS === "web" ? {} : { accessible: false, onPress: Keyboard.dismiss };
@@ -106,7 +113,7 @@ function dismissKeyboardOnTap(event: GestureResponderEvent) {
   }, 0);
 }
 
-function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, boot, error, clearError, logout }: ShellProps) {
+function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, boot, error, authNotice, onAuthDone, logout }: ShellProps) {
   const theme = useTheme();
   const language = useLanguage();
   const { t } = language;
@@ -191,9 +198,10 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
   const isProfileSection = isProfile && profileSection !== null;
   const preferenceError = isProfile ? "" : language.error || notifications.error || (theme.storageError ? t("common.storageError") : "");
   const isMap = !boot && !auth && screen === "main" && user?.rol !== "conductor" && tab === "map";
-  const notices = (!!error || !!preferenceError || !!notification) ? (
+  const notices = (!!error || !!preferenceError || !!notification || !!authNotice) ? (
     <View style={{ padding: 16, paddingBottom: 0, gap: 12 }}>
       {!!error && <Notice message={error} />}
+      {authNotice && <Notice kind="info" message={t(`auth.${authNotice}`)} />}
       {!!preferenceError && <Notice message={preferenceError} />}
       {notification && <View style={{ gap: 8 }}>
         <Notice kind="info" message={t("common.notification", notification)} />
@@ -259,9 +267,7 @@ function Shell({ user, setUser, tab, setTab, screen, setScreen, auth, setAuth, b
             <ScreenFade transitionKey={viewKey} style={{ flex: 1, width: "100%", maxWidth: 960, alignSelf: "center" }}>
               <View collapsable={false} ref={scrollContent} style={{ flex: 1 }}>
               {notices}
-              {boot ? <View style={styles.page}><Loading /></View> : auth ? <Auth onDone={(value) => {
-                setUser(value); setAuth(false); setScreen("main"); clearError();
-              }} onBack={() => setAuth(false)} />
+              {boot ? <View style={styles.page}><Loading /></View> : auth ? <Auth onDone={onAuthDone} onBack={() => setAuth(false)} />
                 : screen === "profile" && user ? <Profile user={user} onUserChange={setUser} onLogout={logout}
                   section={profileSection} onSectionChange={selectProfileSection}
                   onBack={() => setScreen("main")} onFavorites={user.rol === "conductor" ? undefined : () => goTab("favorites")} />

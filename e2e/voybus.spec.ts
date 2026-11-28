@@ -5,7 +5,7 @@ test('nueve requisitos integrados, persistencia y errores recuperables', async (
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Líneas', exact: true })).toBeVisible();
-  await expect(page.getByText('Tu sesión venció.', { exact: false })).toHaveCount(0);
+  await expect(page.getByText('Tu sesión se cerró por inactividad', { exact: true })).toHaveCount(0);
   const lines: Line[] = (await (await page.request.get('http://localhost:3001/api/red/lineas?todas=1')).json()).lineas;
   const line = lines.find(item => item.codigo === '102')!;
   const routes: Route[] = (await (await page.request.get(`http://localhost:3001/api/red/lineas/${line.id}/recorridos`)).json()).recorridos;

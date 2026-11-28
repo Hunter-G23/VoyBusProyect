@@ -30,6 +30,7 @@ export function Profile({ user, onUserChange, onLogout, onBack, onFavorites, sec
   const [photoVersion, setPhotoVersion] = useState(0); const [headers, setHeaders] = useState<Record<string, string>>(); const [photoReady, setPhotoReady] = useState(false);
   const history = useResource<TripHistoryResponse>(section === 'history' && user.rol === 'pasajero' ? '/viaje/historial' : null);
   const [photoError, setPhotoError] = useState('');
+  const hasPassword = user.tiene_contrasena;
   useEffect(() => { let active = true; setPhotoReady(false); setPhotoError('');
     session.get().then(token => { if (active) { setHeaders(token && Platform.OS !== 'web' ? { Authorization: `Bearer ${token}` } : undefined); setPhotoReady(true); } }).catch(reason => { if (active) setPhotoError((reason as Error).message); });
     return () => { active = false; };
@@ -75,8 +76,11 @@ export function Profile({ user, onUserChange, onLogout, onBack, onFavorites, sec
   async function changePassword() {
     await perform('password', async () => {
       try {
-        const result = await api<{ token: string; usuario: User }>('/auth/contrasena', { actual, nueva: password, confirmacion: confirmation });
-        await session.set(result.token); onUserChange(result.usuario); setActual(''); setPassword(''); setConfirmation(''); setSuccess(t('profile.changed'));
+        const result = await api<{ token: string; usuario: User }>('/auth/contrasena', {
+          ...(hasPassword ? { actual } : {}), nueva: password, confirmacion: confirmation,
+        });
+        await session.set(result.token); onUserChange(result.usuario); setActual(''); setPassword(''); setConfirmation('');
+        setSuccess(t(hasPassword ? 'profile.changed' : 'profile.passwordCreated'));
       } catch (reason) {
         if (!(reason instanceof ApiError) || reason.code !== 'CONTRASENA_INCORRECTA') throw reason;
         setFields({ actual: t('profile.wrongCurrent') });
@@ -97,7 +101,7 @@ export function Profile({ user, onUserChange, onLogout, onBack, onFavorites, sec
         <Avatar photoUrl={photoReady && user.tiene_foto ? `${API_URL}/auth/me/foto?v=${photoVersion}` : null} headers={headers} label={user.nombre} size={80} />
         <View style={{ gap: 6 }}>
           <Text ref={heading} accessible accessibilityRole="header" {...headingFocusProps} style={styles.title}>{user.nombre}</Text>
-          <Text style={styles.body}>{user.correo}</Text>
+          <Text style={styles.body}>{user.correo ?? user.telefono}</Text>
           <Text style={styles.small}>{t(`common.${user.rol === 'conductor' ? 'driver' : user.rol === 'administrador' ? 'administrator' : 'passenger'}`)}</Text>
         </View>
         <View style={{ gap: 8 }}>
@@ -140,12 +144,19 @@ export function Profile({ user, onUserChange, onLogout, onBack, onFavorites, sec
       </>}
       {section === 'privacy' && <Text style={styles.body}>{t('profile.privacyText')}</Text>}
       {section === 'security' && <>
-        <Notice kind="info" message={t('profile.warning')} />
-        <Field label={t('profile.currentPassword')} value={actual} onChangeText={setActual} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="current-password" error={fieldErrors.actual} editable={!busy} />
+        <View style={{ gap: 8 }}>
+          <Text accessibilityRole="header" style={styles.label}>{t('profile.signInMethods')}</Text>
+          {user.google && <Text style={styles.body}>{t('profile.googleMethod')}</Text>}
+          {user.telefono && <Text style={styles.body}>{t('profile.phoneMethod', { phone: user.telefono })}</Text>}
+          {user.correo && hasPassword && <Text style={styles.body}>{t('profile.emailMethod', { email: user.correo })}</Text>}
+        </View>
+        <Notice kind="info" message={t(hasPassword ? 'profile.warning' : 'profile.createPasswordNotice')} />
+        {!user.correo && <Text style={styles.small}>{t('profile.passwordNeedsEmail')}</Text>}
+        {hasPassword && <Field label={t('profile.currentPassword')} value={actual} onChangeText={setActual} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="current-password" error={fieldErrors.actual} editable={!busy} />}
         <Field label={t('profile.newPassword')} value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="new-password" error={fieldErrors.nueva} editable={!busy} />
         <Text style={styles.small}>{t('profile.passwordHelp')}</Text>
         <Field label={t('profile.confirmPassword')} value={confirmation} onChangeText={setConfirmation} secureTextEntry autoCapitalize="none" autoCorrect={false} error={fieldErrors.confirmacion} editable={!busy} />
-        <Button title={t('profile.changePassword')} onPress={() => void changePassword()} busy={action === 'password'} disabled={busy && action !== 'password'} />
+        <Button title={t(hasPassword ? 'profile.changePassword' : 'profile.createPassword')} onPress={() => void changePassword()} busy={action === 'password'} disabled={busy && action !== 'password'} />
       </>}
       {!section && <Button title={t('profile.logout')} onPress={() => void perform('logout', onLogout)} busy={action === 'logout'} disabled={busy && action !== 'logout'} secondary />}
     </Animated.View>

@@ -14,7 +14,7 @@ export class ApiError extends Error {
   }
 }
 let onSessionExpired: (() => void) | undefined;
-export function setSessionExpired(callback: () => void) {
+export function setSessionExpired(callback?: () => void) {
   onSessionExpired = callback;
 }
 export async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -27,6 +27,7 @@ async function requestJson<T>(path: string, method: string, body?: unknown): Pro
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
   try {
+    const revision = session.revision();
     const token = await session.get();
     const response = await fetch(API_URL + path, {
       method,
@@ -40,16 +41,20 @@ async function requestJson<T>(path: string, method: string, body?: unknown): Pro
       signal: controller.signal,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+    const renewed = response.headers.get("X-Session-Token");
+    if (renewed && revision === session.revision()) await session.set(renewed);
     const data = response.status === 204 ? null : await response.json();
     if (!response.ok) {
       if (
         response.status === 401 &&
-        !(path === "/auth/contrasena" && data?.error?.codigo === "CONTRASENA_INCORRECTA") &&
-        path !== "/auth/login" &&
-        path !== "/auth/registro" &&
-        path !== "/auth/me"
-      )
+        data?.error?.codigo === "SESION_INVALIDA" &&
+        (path !== "/auth/me" || token) &&
+        revision === session.revision()
+      ) {
+        const clearing = session.remove();
         onSessionExpired?.();
+        await clearing;
+      }
       throw new ApiError(
         data?.error?.mensaje || "No pudimos completar la operación.",
         response.status,

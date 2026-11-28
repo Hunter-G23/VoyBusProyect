@@ -23,17 +23,29 @@ export const storage = {
   },
 };
 // Browser sessions use the server's HttpOnly cookie, never localStorage tokens.
+let sessionRevision = 0;
+let pendingWrite = Promise.resolve();
+function writeSession(write: () => Promise<void>) {
+  const result = pendingWrite.then(write);
+  pendingWrite = result.catch(() => {});
+  return result;
+}
 export const session = {
+  revision: () => sessionRevision,
   get: () =>
     Platform.OS === "web"
       ? Promise.resolve(null)
-      : SecureStore.getItemAsync("voybus-token"),
-  set: (token: string) =>
-    Platform.OS === "web"
+      : pendingWrite.then(() => SecureStore.getItemAsync("voybus-token")),
+  set: (token: string) => {
+    sessionRevision++;
+    return Platform.OS === "web"
       ? Promise.resolve()
-      : SecureStore.setItemAsync("voybus-token", token),
-  remove: () =>
-    Platform.OS === "web"
+      : writeSession(() => SecureStore.setItemAsync("voybus-token", token));
+  },
+  remove: () => {
+    sessionRevision++;
+    return Platform.OS === "web"
       ? Promise.resolve()
-      : SecureStore.deleteItemAsync("voybus-token"),
+      : writeSession(() => SecureStore.deleteItemAsync("voybus-token"));
+  },
 };
