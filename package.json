@@ -7,6 +7,7 @@
     "test": "npm --prefix backend test",
     "typecheck": "npm --prefix front run typecheck",
     "test:e2e": "playwright test",
+    "carga": "node scripts/carga.cjs",
     "format": "prettier --write backend/src backend/test front/src front/App.tsx front/index.ts e2e scripts playwright.config.ts"
   },
   "engines": {
