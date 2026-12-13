@@ -36,12 +36,14 @@ CREATE TABLE IF NOT EXISTS recorrido_paradero (
 );
 CREATE TABLE IF NOT EXISTS vehiculo (
  id INTEGER PRIMARY KEY, patente TEXT NOT NULL UNIQUE, codigo_vinculacion TEXT NOT NULL UNIQUE,
- activo INTEGER NOT NULL DEFAULT 1 CHECK(activo IN (0,1))
+ activo INTEGER NOT NULL DEFAULT 1 CHECK(activo IN (0,1)),
+ estado_operativo TEXT NOT NULL DEFAULT 'operativo' CHECK(estado_operativo IN ('operativo','con_falla','fuera_de_servicio'))
 );
 CREATE TABLE IF NOT EXISTS servicio (
  id INTEGER PRIMARY KEY, vehiculo_id INTEGER NOT NULL REFERENCES vehiculo(id), conductor_id INTEGER NOT NULL REFERENCES usuario(id),
  recorrido_id INTEGER NOT NULL REFERENCES recorrido(id), estado TEXT NOT NULL CHECK(estado IN ('activo','finalizado')),
- ultima_posicion INTEGER NOT NULL DEFAULT 0 CHECK(ultima_posicion >= 0), inicio TEXT NOT NULL, fin TEXT
+ ultima_posicion INTEGER NOT NULL DEFAULT 0 CHECK(ultima_posicion >= 0), inicio TEXT NOT NULL, fin TEXT,
+ turno_id INTEGER REFERENCES turno(id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS servicio_vehiculo_activo ON servicio(vehiculo_id) WHERE estado='activo';
 CREATE UNIQUE INDEX IF NOT EXISTS servicio_conductor_activo ON servicio(conductor_id) WHERE estado='activo';
@@ -108,4 +110,30 @@ CREATE TABLE IF NOT EXISTS reporte (
  mensaje TEXT NOT NULL CHECK(length(mensaje) BETWEEN 10 AND 1000),
  plataforma TEXT, version_app TEXT, creado_en TEXT NOT NULL,
  estado TEXT NOT NULL DEFAULT 'nuevo' CHECK(estado IN ('nuevo','revisado'))
+);
+CREATE TABLE IF NOT EXISTS turno (
+ id INTEGER PRIMARY KEY, conductor_id INTEGER NOT NULL REFERENCES usuario(id),
+ vehiculo_id INTEGER NOT NULL REFERENCES vehiculo(id), recorrido_id INTEGER NOT NULL REFERENCES recorrido(id),
+ inicio TEXT NOT NULL, fin TEXT NOT NULL CHECK(fin > inicio),
+ estado TEXT NOT NULL DEFAULT 'programado' CHECK(estado IN ('programado','en_curso','completado','cancelado')),
+ creado_por INTEGER NOT NULL REFERENCES usuario(id), creado_en TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS turno_conductor_inicio ON turno(conductor_id, inicio);
+CREATE INDEX IF NOT EXISTS turno_vehiculo_inicio ON turno(vehiculo_id, inicio);
+CREATE TABLE IF NOT EXISTS incidencia (
+ id INTEGER PRIMARY KEY, vehiculo_id INTEGER NOT NULL REFERENCES vehiculo(id),
+ conductor_id INTEGER NOT NULL REFERENCES usuario(id), servicio_id INTEGER REFERENCES servicio(id),
+ tipo TEXT NOT NULL CHECK(tipo IN ('falla_mecanica','accidente','congestion','desvio','aseo','otro')),
+ gravedad TEXT NOT NULL CHECK(gravedad IN ('baja','media','alta')),
+ descripcion TEXT NOT NULL DEFAULT '' CHECK(length(descripcion) <= 500),
+ estado TEXT NOT NULL DEFAULT 'abierta' CHECK(estado IN ('abierta','resuelta')),
+ creada_en TEXT NOT NULL, resuelta_en TEXT, resuelta_por INTEGER REFERENCES usuario(id)
+);
+CREATE INDEX IF NOT EXISTS incidencia_vehiculo_estado ON incidencia(vehiculo_id, estado);
+CREATE TABLE IF NOT EXISTS comunicado (
+ id INTEGER PRIMARY KEY, titulo TEXT NOT NULL CHECK(length(titulo) BETWEEN 3 AND 80),
+ mensaje TEXT NOT NULL CHECK(length(mensaje) BETWEEN 10 AND 500),
+ audiencia TEXT NOT NULL CHECK(audiencia IN ('todos','pasajeros','conductores')),
+ linea_id INTEGER REFERENCES linea(id), activo INTEGER NOT NULL DEFAULT 1 CHECK(activo IN (0,1)),
+ inicio TEXT NOT NULL, fin TEXT, creado_por INTEGER NOT NULL REFERENCES usuario(id), creado_en TEXT NOT NULL
 );

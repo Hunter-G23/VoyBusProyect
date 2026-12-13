@@ -145,6 +145,12 @@ function migrateSchema(db) {
       )
     )
       db.exec("UPDATE posicion_vehiculo SET origen='simulacion'");
+    add(
+      "vehiculo",
+      "estado_operativo",
+      "TEXT NOT NULL DEFAULT 'operativo' CHECK(estado_operativo IN ('operativo','con_falla','fuera_de_servicio'))",
+    );
+    add("servicio", "turno_id", "INTEGER REFERENCES turno(id)");
     db.exec(`CREATE TRIGGER IF NOT EXISTS linea_estado_insert AFTER INSERT ON linea BEGIN
       UPDATE linea SET estado=CASE WHEN NEW.activa=0 AND NEW.estado='activa' THEN 'inactiva' ELSE NEW.estado END,
         activa=CASE WHEN NEW.activa=0 OR NEW.estado!='activa' THEN 0 ELSE 1 END WHERE id=NEW.id;

@@ -1,6 +1,7 @@
 export const common = {
   es: {
     "tabs.lines": "Líneas", "tabs.map": "Mapa", "tabs.favorites": "Favoritos", "tabs.trip": "Mi viaje",
+    tagline: "Tu micro en Antofagasta, en vivo", shortcuts: "Atajos", shortcutsHint: "Mantén presionado para ver atajos.", "shortcut.locate": "Mi ubicación", "shortcut.searchStop": "Buscar paradero", "shortcut.searchLine": "Buscar línea", "shortcut.scanQr": "Escanear QR del bus",
     city: "Antofagasta",
     confirm: "Confirmar", continue: "Continuar", undo: "Deshacer", undoError: "No pudimos deshacer el cambio.",
     confirmPassword: "Contraseña actual", typeToConfirm: "Escribe {phrase} para confirmar", changeSummary: "{before} → {after}",
@@ -42,6 +43,7 @@ export const common = {
     confirm: "Confirm", continue: "Continue", undo: "Undo", undoError: "We couldn't undo the change.",
     confirmPassword: "Current password", typeToConfirm: "Enter {phrase} to confirm", changeSummary: "{before} → {after}",
     "tabs.lines": "Lines", "tabs.map": "Map", "tabs.favorites": "Favorites", "tabs.trip": "My trip",
+    tagline: "Your Antofagasta bus, live", shortcuts: "Shortcuts", shortcutsHint: "Press and hold to see shortcuts.", "shortcut.locate": "My location", "shortcut.searchStop": "Search stop", "shortcut.searchLine": "Search line", "shortcut.scanQr": "Scan bus QR",
     city: "Antofagasta",
     sections: "Sections", login: "Sign in", logout: "Sign out", profile: "Profile", adminLines: "Line status",
     back: "Back", retry: "Try again", save: "Save", cancel: "Cancel", remove: "Remove", close: "Close", settings: "Settings",

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Animated, Text, View } from 'react-native';
 import { ApiError } from './api';
 import {
   createVehicle,
@@ -12,7 +12,10 @@ import './i18n/admin';
 import { useTheme } from './theme';
 import { Back, Button, Empty, Field, Notice, SkeletonRows, useStyles } from './ui';
 import { useResource } from './useResource';
-import { useConfirm, useUndoToast } from './confirm';
+import { useConfirm, usePulse, useUndoToast } from './confirm';
+import { useFadeSlideEntrance } from './motion';
+import { EstadoBadge } from './AdminMonitor';
+import { QrCode, qrPayload } from './QrCode';
 
 function normalizeCode(value: string): string {
   return value.toUpperCase();
@@ -158,6 +161,9 @@ function VehicleRow({ vehicle, onUpdated }: { vehicle: AdminVehicle; onUpdated: 
   const [error, setError] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const qrEntrance = useFadeSlideEntrance(qrOpen ? 'qr' : null, 8, true);
+  const savedPulse = usePulse(saved);
   const lock = useRef(false);
 
   useEffect(() => {
@@ -237,6 +243,9 @@ function VehicleRow({ vehicle, onUpdated }: { vehicle: AdminVehicle; onUpdated: 
         <View style={styles.grow}>
           <Text style={styles.label}>{vehicle.patente}</Text>
           <Text style={styles.small}>{t('admin.vehicles.codeLabel', { code: vehicle.codigo_vinculacion })}</Text>
+          {vehicle.incidencias_abiertas !== undefined && (
+            <Text style={styles.small}>{t('admin.vehicles.openIncidents', { count: vehicle.incidencias_abiertas })}</Text>
+          )}
         </View>
         <View
           style={{
@@ -258,8 +267,9 @@ function VehicleRow({ vehicle, onUpdated }: { vehicle: AdminVehicle; onUpdated: 
         </View>
       </View>
 
+      {vehicle.estado_operativo && <EstadoBadge estado={vehicle.estado_operativo} />}
       {!!error && <Notice message={error} />}
-      {saved && <Notice kind="success" message={t('admin.vehicles.updated')} />}
+      {saved && <Animated.View style={savedPulse}><Notice kind="success" message={t('admin.vehicles.updated')} /></Animated.View>}
 
       {editing ? (
         <View style={{ gap: 10 }}>
@@ -316,6 +326,20 @@ function VehicleRow({ vehicle, onUpdated }: { vehicle: AdminVehicle; onUpdated: 
             style={styles.grow}
           />
         </View>
+      )}
+
+      <Button
+        title={t(qrOpen ? 'admin.vehicles.hideQr' : 'admin.vehicles.showQr')}
+        accessibilityLabel={t(qrOpen ? 'admin.vehicles.hideQrLabel' : 'admin.vehicles.showQrLabel', { plate: vehicle.patente })}
+        secondary
+        expanded={qrOpen}
+        onPress={() => setQrOpen((prev) => !prev)}
+      />
+      {qrOpen && (
+        <Animated.View style={[{ gap: 8 }, qrEntrance]}>
+          <QrCode value={qrPayload(vehicle.codigo_vinculacion)} label={t('admin.vehicles.qrLabel', { plate: vehicle.patente })} />
+          <Text style={[styles.small, { textAlign: 'center' }]}>{t('admin.vehicles.qrHelp', { code: vehicle.codigo_vinculacion })}</Text>
+        </Animated.View>
       )}
     </View>
   );

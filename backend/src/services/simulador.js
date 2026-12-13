@@ -6,8 +6,11 @@ function simuladorService(db, repo, now) {
 
   function step() {
     const medidaEn = now().toISOString();
+    // A real GPS sample in the last 30 s wins over the simulation.
+    const gpsSince = new Date(now().getTime() - 30_000).toISOString();
     transaction(db, () => {
       for (const servicio of repo.activeVehicles()) {
+        if (repo.hasGpsSince(servicio.servicio_id, gpsSince)) continue;
         const paraderos = repo.routeStops(servicio.recorrido_id);
         if (!paraderos.length) continue;
         // Cada tramo toma seis pasos (30 s); en los extremos se invierte el avance.

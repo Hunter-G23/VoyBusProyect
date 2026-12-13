@@ -1,7 +1,7 @@
 ﻿import { expect, test } from '@playwright/test';
-import { login } from './helpers';
+import { login, openLines } from './helpers';
 test('device favorites remind once and sync to the passenger account', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/'); await openLines(page);
   await page.getByRole('button', { name: /^102,/ }).click();
   await page.getByRole('button', { name: 'Agregar a favoritos', exact: true }).click();
   await expect(page.getByText('Tus favoritos se guardan solo en este teléfono. Ingresa para no perderlos.')).toBeVisible();

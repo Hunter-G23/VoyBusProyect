@@ -9,6 +9,8 @@ const { viajeService } = require("./services/viaje");
 const { conductorService } = require("./services/conductor");
 const { favoritosService } = require("./services/favoritos");
 const { adminService } = require("./services/admin");
+const { turnosService } = require("./services/turnos");
+const { operacionService } = require("./services/operacion");
 const { reportesService } = require("./services/reportes");
 const { controllers } = require("./controllers");
 const { routes, photoRoutes } = require("./routes");
@@ -18,6 +20,7 @@ function createApp(db, config, now = () => new Date(), verifyGoogle) {
   const repo = repository(db);
   const traffic = mapTrafficService(db, repo, config);
   const visible = () => visibleLines(traffic.vehicles(now()));
+  const turnos = turnosService(db, now);
   const services = {
     auth: authService(db, repo, config, verifyGoogle),
     red: redService(db, traffic, visible, config, now),
@@ -26,6 +29,8 @@ function createApp(db, config, now = () => new Date(), verifyGoogle) {
     favoritos: favoritosService(db, visible),
     admin: adminService(db, visible, traffic.invalidateNetwork),
     reportes: reportesService(db),
+    turnos,
+    operacion: operacionService(db, repo, turnos, now),
   };
   const controller = controllers(services, config);
   app.use((req, res, next) => {

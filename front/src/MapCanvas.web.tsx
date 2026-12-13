@@ -29,7 +29,6 @@ export function MapCanvas({
   const reduced = useReducedMotion();
   const { t } = useLanguage();
   const label = t('map.canvas');
-  const loadingLabel = t('map.loading');
   const failure = t('map.error');
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<LibreMap | null>(null);
@@ -308,7 +307,7 @@ export function MapCanvas({
         }
         .maplibregl-ctrl-attrib-button:focus-visible,
         .maplibregl-ctrl-attrib a:focus-visible { outline: 3px solid ${theme.action}; outline-offset: 2px; }`}</style>
-      {showOverlay && !error && <MapLoading loading={loading} />}
+      {showOverlay && !error && <MapLoading />}
       <div
         ref={container}
         className="voybus-map"

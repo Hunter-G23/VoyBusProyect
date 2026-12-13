@@ -696,7 +696,9 @@ test("RF09 rechaza servicio finalizado sin escrituras parciales", async () => {
 test("Base de datos aplica FK y unicidad de servicios y vínculos", () => {
   assert.throws(
     () =>
-      db.exec("INSERT INTO servicio VALUES(90,1,7,1,'activo',1,'fecha',NULL)"),
+      db.exec(
+        "INSERT INTO servicio(id,vehiculo_id,conductor_id,recorrido_id,estado,ultima_posicion,inicio,fin) VALUES(90,1,7,1,'activo',1,'fecha',NULL)",
+      ),
     /UNIQUE/,
   );
   assert.throws(

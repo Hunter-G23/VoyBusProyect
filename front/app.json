@@ -37,6 +37,14 @@
           "cameraPermission": "VoyBus usa la cámara solo para tomar la foto de tu perfil."
         }
       ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "VoyBus usa la cámara para escanear el QR del bus y para tomar la foto de tu perfil.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
       "expo-notifications",
       [
         "expo-location",

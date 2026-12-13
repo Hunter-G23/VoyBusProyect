@@ -35,6 +35,12 @@ function repository(db) {
           "INSERT INTO posicion_vehiculo(servicio_id,latitud,longitud,medida_en,origen) VALUES(?,?,?,?,?)",
         )
         .run(servicioId, latitud, longitud, medidaEn, origen),
+    hasGpsSince: (servicioId, sinceIso) =>
+      db
+        .prepare(
+          "SELECT 1 FROM posicion_vehiculo WHERE servicio_id=? AND origen='gps' AND medida_en>? LIMIT 1",
+        )
+        .get(servicioId, sinceIso) !== undefined,
     userById(id) {
       const user = db
         .prepare(

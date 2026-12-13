@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { openLines } from './helpers';
 
 test("official lines, electric label, readable status and ordered stops", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/"); await openLines(page);
   await expect(page.getByRole("heading", { name: "Líneas", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /^E01,/ })).toContainText("Eléctrica");
   await expect(page.getByText("Activa", { exact: true }).first()).toBeVisible();
@@ -34,7 +35,7 @@ test("a route stop opens the map at its network stop ID without drawing a route"
   await page.route("**/api/red/paraderos/71/llegadas", request => request.fulfill({ json: {
     paradero: stop, generado_en: new Date().toISOString(), fuente: "gps", llegadas: [],
   } }));
-  await page.goto("/");
+  await page.goto("/"); await openLines(page);
   await page.getByRole("button", { name: /^930,/ }).click();
   await page.getByRole("radio").first().click();
   const arrivalRequest = page.waitForRequest("**/api/red/paraderos/71/llegadas");
@@ -55,7 +56,7 @@ test("line search and filters combine the three service states", async ({ page }
       { id: 201, codigo: "E01", nombre: "Centro a Universidad", estado: "temporal", electrica: true },
     ],
   } }));
-  await page.goto("/");
+  await page.goto("/"); await openLines(page);
   const active = page.getByRole("button", { name: /^102,/ });
   const inactive = page.getByRole("button", { name: /^103,/ });
   const temporary = page.getByRole("button", { name: /^E01,/ });
@@ -86,16 +87,16 @@ test("line search and filters combine the three service states", async ({ page }
 test("captures the line directory in mobile, dark and landscape layouts", async ({ page }, info) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto("/");
+  await page.goto("/"); await openLines(page);
   await expect(page.getByRole("button", { name: /^102,/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath("lineas-375.png") });
   await page.emulateMedia({ colorScheme: "dark" });
-  await page.reload();
+  await page.reload(); await openLines(page);
   await expect(page.getByRole("button", { name: /^102,/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath("lineas-375-oscuro.png") });
   await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 812, height: 375 });
-  await page.reload();
+  await page.reload(); await openLines(page);
   await expect(page.getByRole("button", { name: /^102,/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath("lineas-horizontal.png") });
 });

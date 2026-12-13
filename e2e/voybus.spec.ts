@@ -1,11 +1,10 @@
 ﻿import { test, expect } from '@playwright/test';
-import { login } from './helpers';
+import { login, openLines } from './helpers';
 import { randomUUID } from 'node:crypto';
 import type { Inbox, Line, Route, Stop } from '../front/src/types';
 test('nueve requisitos integrados, persistencia y errores recuperables', async ({ page, browser }, testInfo) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Líneas', exact: true })).toBeVisible();
+  await page.goto('/'); await openLines(page);
   await expect(page.getByText('Tu sesión se cerró por inactividad', { exact: true })).toHaveCount(0);
   const lines: Line[] = (await (await page.request.get('http://localhost:3001/api/red/lineas?todas=1')).json()).lineas;
   const line = lines.find(item => item.codigo === '102')!;

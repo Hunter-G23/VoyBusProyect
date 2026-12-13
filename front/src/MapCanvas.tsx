@@ -25,7 +25,6 @@ export function MapCanvas({
   const filterElectric = electricOnly ?? showElectricOnly;
   const { t, language } = useLanguage();
   const label = t('map.canvas');
-  const loadingLabel = t('map.loading');
   const userLabel = t('map.userLocation');
   const webView = useRef<WebView<object>>(null);
   const onSelectRef = useRef(onSelectVehicle);
@@ -43,7 +42,6 @@ export function MapCanvas({
   const focus = useMemo(() => mapStopFocus(overlays.stops, focusTarget), [overlays.stops, focusTarget]);
   const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [showOverlay, setShowOverlay] = useState(true);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -128,7 +126,6 @@ export function MapCanvas({
   useEffect(() => {
     setReady(false);
     setLoaded(false);
-    setLoading(true);
     setShowOverlay(true);
     setError('');
     mapOpacity.stopAnimation();
@@ -171,13 +168,13 @@ export function MapCanvas({
     webView.current?.injectJavaScript(`window.updateVehicles?.(${JSON.stringify(markers)},${JSON.stringify(selected)},${!!revealVehicles});true;`);
   }, [vehicles, selectedVehicleId, revealVehicles, filterElectric, loaded, t]);
 
-  function failed() { setLoading(false); setShowOverlay(false); setError(t('map.error')); }
+  function failed() { setShowOverlay(false); setError(t('map.error')); }
   function open(url: string) {
     if (/^https:\/\//i.test(url)) void Linking.openURL(url).catch(() => setError(t('map.error')));
   }
   function handleMessage(message: string) {
     if (message === 'ready') { setReady(true); return; }
-    if (message === 'loaded') { setLoaded(true); setLoading(false); setError(''); return; }
+    if (message === 'loaded') { setLoaded(true); setError(''); return; }
     if (message === 'error') { failed(); return; }
     if (message.startsWith('{"type":"zoom"')) {
       try {
@@ -194,7 +191,7 @@ export function MapCanvas({
 
   return (
     <View style={{ flex: 1, minHeight: 0, minWidth: 0, position: 'relative', backgroundColor: bg }}>
-      {showOverlay && !error && <MapLoading loading={loading} />}
+      {showOverlay && !error && <MapLoading />}
       <Animated.View
         pointerEvents={loaded ? 'auto' : 'none'}
         style={{ flex: 1, minHeight: 0, overflow: 'hidden', backgroundColor: bg, opacity: mapOpacity }}

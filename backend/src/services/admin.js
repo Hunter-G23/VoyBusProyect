@@ -281,7 +281,12 @@ function adminService(db, visibleLines, invalidateNetwork) {
       });
     },
     vehicles() {
-      return db.prepare("SELECT * FROM vehiculo ORDER BY patente,id").all();
+      return db
+        .prepare(
+          `SELECT v.*,(SELECT COUNT(*) FROM incidencia i WHERE i.vehiculo_id=v.id AND i.estado='abierta') AS incidencias_abiertas
+          FROM vehiculo v ORDER BY v.patente,v.id`,
+        )
+        .all();
     },
     saveVehicle(body, value) {
       return transaction(db, () => {

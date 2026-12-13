@@ -1,5 +1,5 @@
 import { api, apiJson } from './api';
-import type { LineStatus, Stop } from './types';
+import type { Comunicado, EstadoOperativo, Incidencia, LineStatus, Stop, Turno } from './types';
 
 export type UserRole = 'pasajero' | 'conductor' | 'administrador';
 
@@ -45,6 +45,8 @@ export type AdminVehicle = {
   patente: string;
   codigo_vinculacion: string;
   activo: boolean | 0 | 1;
+  estado_operativo?: EstadoOperativo;
+  incidencias_abiertas?: number;
 };
 
 export type CreateVehicleInput = {
@@ -228,4 +230,55 @@ export function createStop(input: CreateStopInput): Promise<{ paradero: AdminSto
 
 export function updateStop(id: number, input: PatchStopInput): Promise<{ paradero: AdminStop }> {
   return apiJson<{ paradero: AdminStop }>(`/admin/paraderos/${id}`, 'PATCH', input);
+}
+
+export type TurnoInput = { conductor_id: number; vehiculo_id: number; recorrido_id: number; inicio: string; fin: string };
+
+export function createTurno(input: TurnoInput): Promise<{ turno: Turno }> {
+  return api<{ turno: Turno }>('/admin/turnos', input);
+}
+
+export function updateTurno(id: number, input: Partial<TurnoInput> | { estado: 'cancelado' }): Promise<{ turno: Turno }> {
+  return apiJson<{ turno: Turno }>(`/admin/turnos/${id}`, 'PATCH', input);
+}
+
+export function resolveIncidencia(id: number): Promise<{ incidencia: Incidencia }> {
+  return apiJson<{ incidencia: Incidencia }>(`/admin/incidencias/${id}`, 'PATCH', { estado: 'resuelta' });
+}
+
+export type ComunicadoInput = {
+  titulo: string;
+  mensaje: string;
+  audiencia: Comunicado['audiencia'];
+  linea_id?: number;
+  fin?: string;
+};
+
+export function createComunicado(input: ComunicadoInput): Promise<{ comunicado: Comunicado }> {
+  return api<{ comunicado: Comunicado }>('/admin/comunicados', input);
+}
+
+export function updateComunicado(id: number, input: { activo?: boolean }): Promise<{ comunicado: Comunicado }> {
+  return apiJson<{ comunicado: Comunicado }>(`/admin/comunicados/${id}`, 'PATCH', input);
+}
+
+// Fechas y horas del formulario de turnos: texto AAAA-MM-DD y HH:MM en hora local, sin dependencias de calendario.
+const two = (value: number) => String(value).padStart(2, '0');
+export const dateText = (date: Date) => `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+export const timeText = (date: Date) => `${two(date.getHours())}:${two(date.getMinutes())}`;
+export function addDays(date: Date, days: number): Date {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+/** Devuelve la fecha local o null si el texto no es una fecha real (rechaza 2026-02-31). */
+export function parseLocal(date: string, time = '00:00'): Date | null {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
+  const h = /^(\d{2}):(\d{2})$/.exec(time.trim());
+  if (!d || !h) return null;
+  const [year, month, day, hour, minute] = [d[1], d[2], d[3], h[1], h[2]].map(Number) as [number, number, number, number, number];
+  const result = new Date(year, month - 1, day, hour, minute);
+  const same = result.getFullYear() === year && result.getMonth() === month - 1 && result.getDate() === day
+    && result.getHours() === hour && result.getMinutes() === minute;
+  return same ? result : null;
 }

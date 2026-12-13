@@ -1,7 +1,8 @@
 const { transaction, openDatabase, migrate } = require("./db");
 const demoPassword = "VoyBusDemo2026!";
 // Precomputed for the public demo password so setup can remain synchronous.
-const hash = "scrypt$32768$8$1$81bae1200c10a627790af61013258912$d032b4ffb15520971078f5c93c2a6c33aad79c53d9413a2479c322897face87a";
+const hash =
+  "scrypt$32768$8$1$81bae1200c10a627790af61013258912$d032b4ffb15520971078f5c93c2a6c33aad79c53d9413a2479c322897face87a";
 function seed(db) {
   if (process.env.NODE_ENV === "production")
     throw new Error("Los datos ficticios no deben cargarse en producción.");
@@ -115,7 +116,119 @@ function seed(db) {
         AND NOT EXISTS(SELECT 1 FROM vinculo_viaje WHERE servicio_id=servicio.id)`,
       ).run(routeId, vehicle.id, driver.id);
     }
+    seedOperations(db, routes, now);
   });
+}
+// Turnos, incidencias y comunicados de demostración; sin duplicar si ya están vigentes.
+function seedOperations(db, routes, now) {
+  const hour = 3600_000;
+  const at = (ms) => new Date(Date.parse(now) + ms).toISOString();
+  const one = (sql, ...params) => db.prepare(sql).get(...params);
+  const admin = one(
+    "SELECT id FROM usuario WHERE correo='admin@example.test'",
+  ).id;
+  const driver = (email) =>
+    one("SELECT id FROM usuario WHERE correo=?", email).id;
+  const vehicle = (code) =>
+    one("SELECT id FROM vehiculo WHERE codigo_vinculacion=?", code).id;
+  const withShifts = new Set(
+    db
+      .prepare("SELECT DISTINCT conductor_id FROM turno WHERE fin>?")
+      .all(now)
+      .map((r) => r.conductor_id),
+  );
+  const insertShift = db.prepare(
+    "INSERT INTO turno(conductor_id,vehiculo_id,recorrido_id,inicio,fin,creado_por,creado_en) VALUES(?,?,?,?,?,?,?)",
+  );
+  for (const [email, code, route, from, to] of [
+    ["conductor@example.test", "BUS001", "102:0", -hour, 6 * hour],
+    ["conductor@example.test", "BUS001", "102:0", 24 * hour, 32 * hour],
+    ["conductor2@example.test", "BUS002", "103:0", hour, 9 * hour],
+    // Programado cuyo inicio ya pasó: el monitoreo lo muestra como atrasado.
+    ["sinservicio@example.test", "BUS004", "104:0", -40 * 60_000, 4 * hour],
+  ]) {
+    const conductor = driver(email);
+    if (withShifts.has(conductor)) continue;
+    insertShift.run(
+      conductor,
+      vehicle(code),
+      routes.get(route),
+      at(from),
+      at(to),
+      admin,
+      now,
+    );
+  }
+  if (!one("SELECT 1 AS id FROM incidencia")) {
+    const service = one(
+      "SELECT id FROM servicio WHERE vehiculo_id=? AND estado='activo'",
+      vehicle("BUS002"),
+    );
+    const insertIncident = db.prepare(
+      `INSERT INTO incidencia(vehiculo_id,conductor_id,servicio_id,tipo,gravedad,descripcion,estado,creada_en,resuelta_en,resuelta_por)
+       VALUES(?,?,?,?,?,?,?,?,?,?)`,
+    );
+    insertIncident.run(
+      vehicle("BUS002"),
+      driver("conductor2@example.test"),
+      service?.id ?? null,
+      "falla_mecanica",
+      "media",
+      "Falla en el aire acondicionado; el bus sigue en ruta.",
+      "abierta",
+      at(-45 * 60_000),
+      null,
+      null,
+    );
+    db.prepare(
+      "UPDATE vehiculo SET estado_operativo='con_falla' WHERE id=?",
+    ).run(vehicle("BUS002"));
+    insertIncident.run(
+      vehicle("BUS001"),
+      driver("conductor@example.test"),
+      null,
+      "congestion",
+      "baja",
+      "Congestión en el centro; se retrasó una vuelta.",
+      "resuelta",
+      at(-5 * hour),
+      at(-4 * hour),
+      admin,
+    );
+  }
+  const line104 =
+    one("SELECT id FROM linea WHERE codigo='104'") ??
+    one("SELECT id FROM linea ORDER BY codigo LIMIT 1");
+  const insertNotice = db.prepare(
+    "INSERT INTO comunicado(titulo,mensaje,audiencia,linea_id,inicio,fin,creado_por,creado_en) VALUES(?,?,?,?,?,?,?,?)",
+  );
+  for (const [titulo, mensaje, audiencia, linea, fin] of [
+    [
+      "Bienvenida a VoyBus",
+      "Esta es una demostración: los buses, turnos y avisos de la red son ficticios.",
+      "todos",
+      null,
+      null,
+    ],
+    [
+      "Desvío en la línea 104",
+      "Por trabajos en la vía, la línea 104 circula con desvío cerca del centro.",
+      "pasajeros",
+      line104?.id ?? null,
+      at(7 * 24 * hour),
+    ],
+  ])
+    if (!one("SELECT 1 AS id FROM comunicado WHERE titulo=?", titulo))
+      insertNotice.run(
+        titulo,
+        mensaje,
+        audiencia,
+        linea,
+        at(-hour),
+        fin,
+        admin,
+        now,
+      );
 }
 if (require.main === module) {
   const config = require("../config/env");

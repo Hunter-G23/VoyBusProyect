@@ -146,3 +146,38 @@ export type TripHistoryResponse = {
   vinculos: { id: number; linea: string; sentido: string; inicio: string; fin: string | null }[];
   solicitudes: Request[];
 };
+// Entrega 3 (.orquestar/tareas/entrega3-contrato.md): turnos, estado del vehículo, monitoreo y comunicados.
+export type EstadoOperativo = "operativo" | "con_falla" | "fuera_de_servicio";
+export type TurnoEstado = "programado" | "en_curso" | "completado" | "cancelado";
+export type Turno = {
+  id: number; inicio: string; fin: string; estado: TurnoEstado;
+  conductor: { id: number; nombre: string };
+  vehiculo: { id: number; patente: string; codigo_vinculacion: string; estado_operativo: EstadoOperativo };
+  recorrido: { id: number; nombre: string; sentido: string; linea: string; color: string | null };
+  servicio_id: number | null;
+};
+export type IncidenciaTipo = "falla_mecanica" | "accidente" | "congestion" | "desvio" | "aseo" | "otro";
+export type Incidencia = {
+  id: number; tipo: IncidenciaTipo; gravedad: "baja" | "media" | "alta"; descripcion: string;
+  estado: "abierta" | "resuelta"; creada_en: string; resuelta_en: string | null;
+  vehiculo: { id: number; patente: string }; conductor: { id: number; nombre: string }; servicio_id: number | null;
+};
+export type Comunicado = {
+  id: number; titulo: string; mensaje: string; audiencia: "todos" | "pasajeros" | "conductores";
+  linea: { id: number; codigo: string } | null; activo: boolean; inicio: string; fin: string | null; creado_en: string;
+};
+export type ServicioMonitor = {
+  id: number; inicio: string; turno_id: number | null; conductor: { id: number; nombre: string };
+  vehiculo: { id: number; patente: string; codigo_vinculacion: string; estado_operativo: EstadoOperativo };
+  linea: { codigo: string; color: string | null }; recorrido: { id: number; nombre: string; sentido: string };
+  posicion: { latitud: number; longitud: number; medida_en: string; origen: "gps" | "simulacion" } | null;
+  posicion_fresca: boolean; ultima_parada: number; pasajeros: number; solicitudes_activas: number;
+};
+export type Monitoreo = {
+  generado_en: string;
+  resumen: {
+    servicios_activos: number; vehiculos_operativos: number; vehiculos_con_falla: number; vehiculos_fuera_de_servicio: number;
+    incidencias_abiertas: number; solicitudes_activas: number; turnos_hoy: number; turnos_sin_iniciar: number;
+  };
+  servicios: ServicioMonitor[]; incidencias: Incidencia[]; turnos_atrasados: Turno[];
+};

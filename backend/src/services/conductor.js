@@ -2,6 +2,9 @@ const { transaction } = require("../database/db");
 const { fail, positiveId } = require("../utils/errors");
 const { postTransaction } = require("./post-idempotencia");
 const { setRequestState } = require("./solicitud-estado");
+const { visibleNotices } = require("./operacion");
+
+const EARLY_START_MS = 30 * 60 * 1000;
 
 function conductorService(db, now = () => new Date()) {
   function activeService(userId) {
@@ -23,7 +26,7 @@ function conductorService(db, now = () => new Date()) {
       const vehiculos = db
         .prepare(
           `SELECT id,patente,codigo_vinculacion FROM vehiculo v WHERE activo=1
-         AND NOT EXISTS(SELECT 1 FROM servicio s WHERE s.vehiculo_id=v.id AND s.estado='activo')
+         AND estado_operativo<>'fuera_de_servicio' AND NOT EXISTS(SELECT 1 FROM servicio s WHERE s.vehiculo_id=v.id AND s.estado='activo')
          ORDER BY codigo_vinculacion`,
         )
         .all();
@@ -37,18 +40,53 @@ function conductorService(db, now = () => new Date()) {
     },
     startService(userId, body, key) {
       return postTransaction(db, userId, "servicio", key, body, () => {
-        const vehiculoId = positiveId(body.vehiculo_id);
-        const recorridoId = positiveId(body.recorrido_id);
+        let turno;
+        let vehiculoId;
+        let recorridoId;
+        if (body.turno_id !== undefined) {
+          turno = db
+            .prepare("SELECT * FROM turno WHERE id=? AND conductor_id=?")
+            .get(positiveId(body.turno_id), userId);
+          if (!turno)
+            fail(404, "TURNO_NO_DISPONIBLE", "No encontramos ese turno.");
+          ({ vehiculo_id: vehiculoId, recorrido_id: recorridoId } = turno);
+        } else {
+          vehiculoId = positiveId(body.vehiculo_id);
+          recorridoId = positiveId(body.recorrido_id);
+        }
         const active = activeService(userId);
         if (active) {
           if (
-            active.vehiculo_id === vehiculoId &&
-            active.recorrido_id === recorridoId
+            turno
+              ? active.turno_id === turno.id
+              : active.vehiculo_id === vehiculoId &&
+                active.recorrido_id === recorridoId
           )
             return { servicio: active, creado: false };
           fail(409, "CONDUCTOR_OCUPADO", "Ya tienes un servicio activo.", {
             servicio: active,
           });
+        }
+        if (turno) {
+          if (turno.estado !== "programado")
+            fail(
+              409,
+              "TURNO_NO_DISPONIBLE",
+              "Este turno ya no se puede iniciar.",
+            );
+          const date = now().toISOString();
+          if (
+            date <
+              new Date(
+                Date.parse(turno.inicio) - EARLY_START_MS,
+              ).toISOString() ||
+            date > turno.fin
+          )
+            fail(
+              409,
+              "TURNO_FUERA_DE_HORARIO",
+              "Solo puedes iniciar el turno desde 30 minutos antes de su inicio y hasta su fin.",
+            );
         }
         const occupied = db
           .prepare(
@@ -62,15 +100,22 @@ function conductorService(db, now = () => new Date()) {
             "El vehículo ya tiene un servicio activo.",
             { servicio: occupied },
           );
-        if (
-          !db
-            .prepare("SELECT 1 FROM vehiculo WHERE id=? AND activo=1")
-            .get(vehiculoId)
-        )
+        const vehicle = db
+          .prepare(
+            "SELECT estado_operativo FROM vehiculo WHERE id=? AND activo=1",
+          )
+          .get(vehiculoId);
+        if (!vehicle)
           fail(
             404,
             "VEHICULO_NO_DISPONIBLE",
             "El vehículo no está disponible.",
+          );
+        if (vehicle.estado_operativo === "fuera_de_servicio")
+          fail(
+            409,
+            "VEHICULO_FUERA_DE_SERVICIO",
+            "El vehículo está fuera de servicio.",
           );
         if (
           !db
@@ -87,10 +132,20 @@ function conductorService(db, now = () => new Date()) {
           );
         const servicio = db
           .prepare(
-            `INSERT INTO servicio(vehiculo_id,conductor_id,recorrido_id,estado,inicio)
-           VALUES(?,?,?,'activo',?) RETURNING *`,
+            `INSERT INTO servicio(vehiculo_id,conductor_id,recorrido_id,estado,inicio,turno_id)
+           VALUES(?,?,?,'activo',?,?) RETURNING *`,
           )
-          .get(vehiculoId, userId, recorridoId, now().toISOString());
+          .get(
+            vehiculoId,
+            userId,
+            recorridoId,
+            now().toISOString(),
+            turno?.id ?? null,
+          );
+        if (turno)
+          db.prepare("UPDATE turno SET estado='en_curso' WHERE id=?").run(
+            turno.id,
+          );
         return { servicio, creado: true };
       });
     },
@@ -136,6 +191,10 @@ function conductorService(db, now = () => new Date()) {
             "UPDATE servicio SET estado='finalizado',fin=? WHERE id=? RETURNING *",
           )
           .get(date, active.id);
+        if (servicio.turno_id)
+          db.prepare(
+            "UPDATE turno SET estado='completado' WHERE id=? AND estado='en_curso'",
+          ).run(servicio.turno_id);
         return { servicio };
       });
     },
@@ -213,7 +272,7 @@ function conductorService(db, now = () => new Date()) {
       // RF14
       const servicio = db
         .prepare(
-          `SELECT s.id,s.recorrido_id,s.ultima_posicion,v.codigo_vinculacion,v.patente,r.nombre AS recorrido,r.sentido,l.codigo AS linea
+          `SELECT s.id,s.recorrido_id,s.ultima_posicion,s.turno_id,v.estado_operativo,v.codigo_vinculacion,v.patente,r.nombre AS recorrido,r.sentido,l.codigo AS linea
         FROM servicio s JOIN vehiculo v ON v.id=s.vehiculo_id JOIN recorrido r ON r.id=s.recorrido_id JOIN linea l ON l.id=r.linea_id
         WHERE s.conductor_id=? AND s.estado='activo'`,
         )
@@ -227,8 +286,20 @@ function conductorService(db, now = () => new Date()) {
           "SERVICIO_AJENO",
           "Solo puedes consultar tu servicio asignado.",
         );
+      const lineId = servicio
+        ? db
+            .prepare("SELECT linea_id FROM recorrido WHERE id=?")
+            .get(servicio.recorrido_id).linea_id
+        : undefined;
+      const comunicados = visibleNotices(db, now(), "conductor", lineId);
       if (!servicio)
-        return { servicio: null, solicitudes: [], paraderos: [], avisos: [] };
+        return {
+          servicio: null,
+          solicitudes: [],
+          paraderos: [],
+          avisos: [],
+          comunicados,
+        };
       const solicitudes = db
         .prepare(
           `SELECT s.id,s.estado,s.creada_en,s.actualizada_en,s.destino_id,rp.posicion,p.codigo AS paradero_codigo,p.nombre AS paradero
@@ -259,7 +330,13 @@ function conductorService(db, now = () => new Date()) {
          GROUP BY a.id ORDER BY posicion,a.creado_en,a.id`,
         )
         .all(servicio.recorrido_id, servicio.ultima_posicion);
-      return { servicio, solicitudes, paraderos: [...groups.values()], avisos };
+      return {
+        servicio,
+        solicitudes,
+        paraderos: [...groups.values()],
+        avisos,
+        comunicados,
+      };
     },
   };
 }

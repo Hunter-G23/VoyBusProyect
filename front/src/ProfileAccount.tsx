@@ -147,19 +147,20 @@ export function ProfileAccount({ user, onUserChange, onDeleted, onBusyChange }: 
     });
   }
   const passwordAction = t(hasPassword ? 'profile.changePassword' : 'profile.createPassword');
-  async function startPassword() {
-    if (!await confirm({
-      title: passwordAction, message: t(hasPassword ? 'profile.warning' : 'profile.createPasswordNotice'),
-      confirmLabel: t('common.continue'),
-      details: [{ label: t('common.confirmPassword'), before: t(hasPassword ? 'profile.passwordSet' : 'profile.noPassword'), after: t('profile.newPassword') }],
-    })) return;
+  function startPassword() {
     resetFeedback();
     setEditingPassword(true);
   }
   function closePassword() {
     setCurrent(''); setPassword(''); setPasswordConfirmation(''); setEditingPassword(false);
   }
-  function changePassword() {
+  // Confirm when the change is committed, not when the form opens.
+  async function changePassword() {
+    if (!await confirm({
+      title: passwordAction, message: t(hasPassword ? 'profile.warning' : 'profile.createPasswordNotice'),
+      confirmLabel: passwordAction,
+      details: [{ label: t('auth.password'), before: t(hasPassword ? 'profile.passwordSet' : 'profile.noPassword'), after: t('profile.newPassword') }],
+    })) return;
     webGoogle.current?.cancel(); webGoogle.current = null;
     void perform('password', async () => {
       const result = await api<SignedInSession>('/auth/contrasena', {
@@ -247,9 +248,9 @@ export function ProfileAccount({ user, onUserChange, onDeleted, onBusyChange }: 
       <Text style={styles.small}>{t('profile.passwordHelp')}</Text>
       <Field label={t('profile.confirmPassword')} value={passwordConfirmation} onChangeText={setPasswordConfirmation} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="new-password" error={fieldError('confirmacion')} editable={!busy} />
       <Button title={passwordAction} busy={action === 'password'}
-        disabled={(busy && action !== 'password') || !password || !passwordConfirmation || (hasPassword && !current)} onPress={changePassword} />
+        disabled={(busy && action !== 'password') || !password || !passwordConfirmation || (hasPassword && !current)} onPress={() => void changePassword()} />
       <Button secondary title={t('common.cancel')} disabled={busy} onPress={() => { closePassword(); resetFeedback(); }} />
-    </> : <Button title={passwordAction} onPress={() => void startPassword()} disabled={busy} />}
+    </> : <Button title={passwordAction} onPress={startPassword} disabled={busy} />}
     {feedback('password')}
     <Button secondary title={t('profile.closeSessions')} busy={action === 'closeSessions'} disabled={busy} onPress={() => void confirmAction('closeSessions')} />
     {feedback('closeSessions')}

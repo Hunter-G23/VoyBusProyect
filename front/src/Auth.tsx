@@ -17,6 +17,12 @@ type SignedIn = { token: string; usuario: User };
 type PhoneVerification = (SignedIn & { nuevo: false }) | { nuevo: true; registro: string };
 type Step = 'login' | 'register' | 'phone' | 'code' | 'name';
 type Action = 'email' | 'google' | 'send' | 'resend' | 'verify' | 'name';
+
+const googleMark = require('../assets/google-g.png');
+// Warm the image cache at startup: on iOS the mark otherwise arrived late inside the
+// animated entrance and only showed after a re-render (press). Must be visible at rest.
+const googleMarkUri = Platform.OS === 'web' ? undefined : Image.resolveAssetSource(googleMark)?.uri;
+if (googleMarkUri) void Image.prefetch(googleMarkUri).catch(() => {});
 const stepOrder: Record<Step, number> = { login: 0, register: 1, phone: 1, code: 2, name: 3 };
 
 const errorKeys: Record<string, string> = {
@@ -254,7 +260,9 @@ export function Auth({ onDone, onBack }: { onDone: (user: User, linked?: boolean
           {createdEmail === email.trim().toLowerCase() && <Notice kind="success" message={t('auth.created')} />}
           <Button title={t('auth.google')} secondary busy={action === 'google'} disabled={busy} onPress={openGoogle}
             style={{ backgroundColor: theme.scheme === 'light' ? light.onAction : theme.paper }}
-            leading={<Image source={require('../assets/google-g.png')} style={{ width: 20, height: 20 }} accessible={false} />} />
+            leading={<View collapsable={false} style={{ width: 20, height: 20 }}>
+              <Image source={googleMark} fadeDuration={0} resizeMode="contain" style={{ width: 20, height: 20 }} accessible={false} />
+            </View>} />
           {googleFeedback && feedback}
           {providers?.telefono && <Button title={t('auth.phone')} onPress={() => go('phone')} secondary disabled={busy} />}
         </Animated.View>}

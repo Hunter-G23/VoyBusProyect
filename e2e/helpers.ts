@@ -8,3 +8,9 @@ export async function login(page: Page, email = 'pasajero@example.test', passwor
   expect((await response).status()).toBe(200);
   await expect(page.getByRole('button', { name: /^Perfil:/ })).toBeVisible();
 }
+
+/** The app opens on the map; catalog tests start from Lines. */
+export async function openLines(page: Page) {
+  await page.getByRole('tab', { name: 'Líneas', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Líneas', exact: true })).toBeVisible();
+}

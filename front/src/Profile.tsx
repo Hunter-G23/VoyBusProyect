@@ -12,6 +12,7 @@ import './i18n/profile';
 import { chooseAndUploadPhoto } from './PhotoStep';
 import { useNotificationPreferences } from './notify';
 import { useResource } from './useResource';
+import { useFavorites } from './favorites';
 import { motion, useNativeDriver, useReducedMotion } from './motion';
 import { AccessibilitySettings } from './AccessibilitySettings';
 import { ProfileAccount } from './ProfileAccount';
@@ -44,7 +45,9 @@ export function Profile({ user, onUserChange, onLogout, onDeleted, onBack, onFav
   const [error, setError] = useState(''); const [success, setSuccess] = useState(''); const [fields, setFields] = useState<Record<string, string>>({});
   const pulse = usePulse(success);
   const [photoVersion, setPhotoVersion] = useState(0); const [headers, setHeaders] = useState<Record<string, string>>(); const [photoReady, setPhotoReady] = useState(false);
-  const history = useResource<TripHistoryResponse>(section === 'history' && user.rol === 'pasajero' ? '/viaje/historial' : null);
+  const history = useResource<TripHistoryResponse>((section === 'history' || !section) && user.rol === 'pasajero' ? '/viaje/historial' : null);
+  const favorites = useFavorites(user, user.rol === 'pasajero' && !section);
+  const theme = useTheme();
   const [photoError, setPhotoError] = useState('');
   useEffect(() => { let active = true; setPhotoReady(false); setPhotoError('');
     session.get().then(token => { if (active) { setHeaders(token && Platform.OS !== 'web' ? { Authorization: `Bearer ${token}` } : undefined); setPhotoReady(true); } }).catch(reason => { if (active) setPhotoError((reason as Error).message); });
@@ -87,7 +90,12 @@ export function Profile({ user, onUserChange, onLogout, onDeleted, onBack, onFav
     }
     finally { lock.current = false; setAction(null); }
   }
-  async function saveName() { await perform('name', async () => {
+  async function saveName() {
+    if (name.trim() && name.trim() !== user.nombre && !await confirm({
+      title: t('profile.saveName'), message: t('profile.confirm.name'), confirmLabel: t('profile.saveName'),
+      details: [{ label: t('profile.name'), before: user.nombre, after: name.trim() }],
+    })) return;
+    await perform('name', async () => {
     const before = user.nombre;
     const { usuario } = await apiJson<{ usuario: User }>('/auth/me', 'PATCH', { nombre: name });
     onUserChange(usuario);
@@ -157,25 +165,44 @@ export function Profile({ user, onUserChange, onLogout, onDeleted, onBack, onFav
     }]}>
       <Back onPress={back} />
       {section ? <Text key={section} ref={heading} accessible accessibilityRole="header" {...headingFocusProps} style={styles.title}>{t(`profile.${section}`)}</Text> : <>
-        <Avatar photoUrl={photoReady && user.tiene_foto ? `${API_URL}/auth/me/foto?v=${photoVersion}` : null} headers={headers} label={user.nombre} size={80} />
-        <View style={{ gap: 6 }}>
-          <Text ref={heading} accessible accessibilityRole="header" {...headingFocusProps} style={styles.title}>{user.nombre}</Text>
-          <Text style={styles.body}>{user.correo ?? user.telefono}</Text>
-          <Text style={styles.small}>{t(`common.${user.rol === 'conductor' ? 'driver' : user.rol === 'administrador' ? 'administrator' : 'passenger'}`)}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+          <Avatar photoUrl={photoReady && user.tiene_foto ? `${API_URL}/auth/me/foto?v=${photoVersion}` : null} headers={headers} label={user.nombre} size={72} />
+          <View style={{ gap: 4, flex: 1 }}>
+            <Text ref={heading} accessible accessibilityRole="header" {...headingFocusProps} style={[styles.title, { fontSize: 30, lineHeight: 34 }]}>{user.nombre}</Text>
+            <Text style={styles.body} numberOfLines={1}>{user.correo ?? user.telefono}</Text>
+            <View style={{ alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: theme.surface }}>
+              <Text style={[styles.small, { color: theme.ink }]}>{t(`common.${user.rol === 'conductor' ? 'driver' : user.rol === 'administrador' ? 'administrator' : 'passenger'}`)}</Text>
+            </View>
+          </View>
         </View>
-        <View style={{ gap: 8 }}>
-          <MenuRow title={t('profile.edit')} icon="person-outline" onPress={() => select('edit')} />
-          {onFavorites && <MenuRow title={t('profile.favorites')} icon="heart-outline" onPress={onFavorites} />}
-          {user.rol === 'pasajero' && <MenuRow title={t('profile.history')} icon="time-outline" onPress={() => select('history')} />}
+        {user.rol === 'pasajero' && <View accessibilityRole="summary" style={{ flexDirection: 'row', gap: 8 }}>
           {([
-            ['account', 'lock-closed-outline'], ['preferences', 'settings-outline'], ['accessibility', 'map-outline'],
-            ['privacy', 'shield-checkmark-outline'], ['help', 'help-circle-outline'],
-          ] as const).map(([value, icon]) => <MenuRow key={value} title={t(`profile.${value}`)} icon={icon} onPress={() => select(value)} />)}
-        </View>
+            ['trips', history.data?.vinculos.length], ['requests', history.data?.solicitudes.length], ['favorites', favorites.loading ? undefined : favorites.favorites.length],
+          ] as const).map(([key, count]) => <View key={key} accessible accessibilityLabel={`${count ?? '—'} ${t(`profile.stat.${key}`)}`}
+            style={{ flex: 1, padding: 12, borderRadius: 12, backgroundColor: theme.paper, borderWidth: 1, borderColor: theme.edge, gap: 2 }}>
+            <Text style={{ fontFamily: theme.fonts.display, fontSize: 30, lineHeight: 32, color: theme.ink }}>{count ?? '—'}</Text>
+            <Text style={styles.small}>{t(`profile.stat.${key}`)}</Text>
+          </View>)}
+        </View>}
+        {([
+          ['groupAccount', [['edit', 'person-outline'], ...(user.rol === 'pasajero' ? [['history', 'time-outline'] as const] : []), ['account', 'lock-closed-outline']]],
+          ['groupApp', [['preferences', 'settings-outline'], ['accessibility', 'map-outline']]],
+          ['groupSupport', [['privacy', 'shield-checkmark-outline'], ['help', 'help-circle-outline']]],
+        ] as const).map(([group, rows]) => <View key={group} style={{ gap: 8 }}>
+          <Text accessibilityRole="header" style={[styles.small, { fontFamily: theme.fonts.semibold, textTransform: 'uppercase', letterSpacing: 0.6 }]}>{t(`profile.${group}`)}</Text>
+          {rows.map(([value, icon]) => <MenuRow key={value} title={t(`profile.${value}`)} icon={icon} onPress={() => select(value)} />)}
+        </View>)}
       </>}
       {!!screenError && <Notice message={screenError} />}
       {feedbackSection === section && !!success && <Animated.View style={pulse}><Notice kind="success" message={success} /></Animated.View>}
       {section === 'edit' && <>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, padding: 16, borderRadius: 14, backgroundColor: theme.paper, borderWidth: 1, borderColor: theme.edge }}>
+          <Avatar photoUrl={photoReady && user.tiene_foto ? `${API_URL}/auth/me/foto?v=${photoVersion}` : null} headers={headers} label={user.nombre} size={88} />
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={styles.label}>{t('profile.photoTitle')}</Text>
+            <Text style={styles.small}>{t('profile.photoNote')}</Text>
+          </View>
+        </View>
         <Field label={t('profile.name')} value={name} onChangeText={setName} error={fieldErrors.nombre} editable={!busy} autoComplete="name" />
         <Button title={t('profile.saveName')} onPress={() => void saveName()} busy={action === 'name'} disabled={busy && action !== 'name'} />
         <Button title={t('profile.photo')} secondary busy={action === 'photo'} disabled={busy && action !== 'photo'} onPress={() => void perform('photo', async () => { const updated = await chooseAndUploadPhoto(); if (updated) { onUserChange(updated); setPhotoVersion(value => value + 1); setSuccess(t('profile.saved')); } })} />
@@ -184,7 +211,7 @@ export function Profile({ user, onUserChange, onLogout, onDeleted, onBack, onFav
       {section === 'history' && <>
         {!history.data && !history.error && <SkeletonRows count={3} />}
         {!!history.error && <Notice message={history.error} stale={!!history.data} retry={history.reload} />}
-        {history.data && !history.data.vinculos.length && !history.data.solicitudes.length && <Empty title={t('profile.emptyHistory')} text={t('profile.historyHelp')} />}
+        {history.data && !history.data.vinculos.length && !history.data.solicitudes.length && <Empty icon="time-outline" title={t('profile.emptyHistory')} text={t('profile.historyHelp')} />}
         {history.data?.vinculos.map(link => <View key={`link-${link.id}`} style={styles.listRow}><View style={styles.grow}>
           <Text style={styles.label}>{t('profile.closed', { line: link.linea, direction: link.sentido })}</Text><Text style={styles.small}>{t('profile.historyDate', { date: date(link.fin ?? link.inicio) })}</Text>
         </View></View>)}

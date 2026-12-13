@@ -1,0 +1,44 @@
+Title,Status,Assignee,Labels,Requirement
+Repositorio inicial y README,Done,Hunter-G23,docs,Entrega 1
+ERS 1.0 y flujo base de pasajero y conductor,Done,SinLeekeUCN,"ACC,RED,VIA,VEH,api,app","RF01,RF02,RF04,RF05,RF06,RF08,RF09,RF10,RF14"
+"Paleta 1.0, planificación y presentación E2",Done,SinLeekeUCN,docs,Paleta
+Cargar datos GTFS de Antofagasta,Done,SinLeekeUCN,"RED,api","RF04,RF05,RF06,RF24"
+Mapa con vehículos y GPS simulado,Done,SinLeekeUCN,"RED,api,app","RF07,RF23,RF25"
+Trazados fieles con Douglas-Peucker 5 m,Done,SinLeekeUCN,"RED,api,prueba","RF24,RNF09"
+Favoritos del visitante y del pasajero,Done,SinLeekeUCN,"ACC,app",RF27
+"Perfil por subpantallas, tema e idioma",Done,SinLeekeUCN,"ACC,app","RF28,RF33,RF34"
+Cierre de sesión con revocación,Done,SinLeekeUCN,"ACC,api",RF03
+Ingreso con Google y teléfono; sesiones por rol,Done,SinLeekeUCN,"ACC,api,app","RF19,RF20,RF21,RF22"
+"Cuenta y acceso, privacidad, ayuda y reportes",Done,SinLeekeUCN,"ACC,api,app","RF29,RF31,RF32"
+Mapa y accesibilidad en ajustes,Done,SinLeekeUCN,"ACC,app",RF30
+Cancelar solicitud y bajarse,Done,SinLeekeUCN,"VIA,api,app","RF11,RF12"
+Servicio del conductor y atención de solicitudes,Done,SinLeekeUCN,"VEH,api,app","RF13,RF15"
+Vínculo por cercanía y aviso de espera,Done,SinLeekeUCN,"VIA,NTF,api,app","RF38,RF39"
+"Administración de red, vehículos y usuarios",Done,SinLeekeUCN,"ADM,VEH,api,app","RF16,RF17,RF18"
+Estado de líneas con auditoría,Done,SinLeekeUCN,"ADM,api,app",RF36
+Confirmaciones y Deshacer,Done,SinLeekeUCN,app,RN16
+Idempotencia de operaciones POST,Done,SinLeekeUCN,"VIA,api","RN17,RNF04,RNF06"
+scrypt y prueba de carga,Done,SinLeekeUCN,"api,prueba","RNF01,RNF03"
+README reproducible,Done,SinLeekeUCN,docs,RNF07
+ERS 3.0 y 3.1,Done,SinLeekeUCN,docs,RF01-RF39
+"Turnos: asignar, consultar e iniciar",In Progress,,"VEH,api,app",RF40
+Estado del vehículo e incidencias,In Progress,,"VEH,api,app",RF41
+GPS del conductor en servicio,In Progress,,"VEH,api,app",RF42
+Vincular por QR,In Progress,,"VIA,app",RF43
+Monitoreo operativo del administrador,In Progress,,"ADM,api,app",RF44
+Comunicados a pasajeros y conductores,In Progress,,"NTF,api,app",RF45
+Documentos de cierre E3,In Progress,,docs,"RF01-RF45,RNF01-RNF09"
+P20 Carga del mapa en Expo Go,In Progress,,"RED,app",RF23
+"P01 Probar mapa, ubicación, cercanía y aviso en iPhone",Todo,,"RED,VIA,prueba","RF26,RF38,RF39"
+P18 Lector de pantalla y texto al 150 % en teléfono,Todo,,"ACC,prueba","RF35,RNF05"
+Probar avisos locales en teléfono,Todo,,"NTF,prueba",RF37
+Probar GPS del conductor y escaneo QR en teléfono,Todo,,"VEH,VIA,prueba","RF42,RF43"
+P02 Revisar en terreno 16 tramos GTFS,Todo,,"RED,prueba",RF24
+Medir solicitudes y propagación a la bandeja,Todo,,"VIA,prueba",RNF03
+Verificar HTTPS y secretos en un despliegue,Todo,,"ACC,prueba",RNF02
+"Probar Google, Twilio y Resend con credenciales reales",Todo,,"ACC,prueba","RF19,RF20,RF29"
+"P21-P23 Logo de Google, animaciones de Ayuda y doble verificación",Todo,,"ACC,app","RF19,RF32,RN16"
+P03 Unir a main y fijar commit de entrega,Todo,,gestión,RNF07
+Enviar correo al cliente y registrar respuesta,Todo,,gestión,Alcance y paleta
+Configurar tablero en línea,Todo,,gestión,Gestión
+Grabar video y publicar enlace,Todo,,gestión,Video

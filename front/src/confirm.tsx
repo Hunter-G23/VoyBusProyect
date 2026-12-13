@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, Animated, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { t } from './i18n';
 import { focusRing, motion, useNativeDriver, useReducedMotion, type PressState } from './motion';
 import { useTheme } from './theme';
@@ -39,6 +39,8 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   const pulse = usePulse(toast?.onUndo ? toast : null);
   const ask = useCallback((options: Options, theme: Theme) => new Promise<Result>(resolve => {
     if (pending.current) { resolve(cancelled(options)); return; }
+    // An open keyboard (the field just edited) would cover the dialog's buttons on phones.
+    if (Platform.OS !== 'web') Keyboard.dismiss();
     pending.current = { options, theme, resolve };
     setPrompt(pending.current);
   }), []);
@@ -137,7 +139,7 @@ function Confirmation({ prompt: { options, theme }, finish }: { prompt: Prompt; 
   const labelStyle = [styles.body, { color: theme.ink }];
   return <Modal transparent visible animationType={reduced ? 'none' : 'fade'}
     accessibilityLabel={options.title} onRequestClose={cancel} onShow={focusInitial}>
-    <View style={styles.overlay}>
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.overlay}>
       <Pressable accessible={false} tabIndex={-1} aria-hidden onPress={cancel}
         style={[StyleSheet.absoluteFill, { backgroundColor: theme.ink, opacity: 0.42 }]} />
       <View accessibilityViewIsModal onAccessibilityEscape={cancel}
@@ -167,7 +169,7 @@ function Confirmation({ prompt: { options, theme }, finish }: { prompt: Prompt; 
             onPress={() => finish(options.requirePassword ? { ok: true, password } : true)} />
         </ScrollView>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   </Modal>;
 }
 

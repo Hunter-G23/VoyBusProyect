@@ -203,6 +203,44 @@ function controllers(services, config) {
       res.json({
         paraderos: services.admin.replaceRouteStops(req.params.id, req.body),
       }),
+    adminShifts: (req, res) => res.json(services.turnos.list(req.query)),
+    adminCreateShift: (req, res) =>
+      res
+        .status(201)
+        .json({ turno: services.turnos.create(req.user.id, req.body) }),
+    adminUpdateShift: (req, res) =>
+      res.json({ turno: services.turnos.update(req.params.id, req.body) }),
+    monitoring: (req, res) => res.json(services.operacion.monitoring()),
+    adminIncidents: (req, res) =>
+      res.json(services.operacion.incidents(req.query)),
+    adminResolveIncident: (req, res) =>
+      res.json({
+        incidencia: services.operacion.resolveIncident(
+          req.user.id,
+          req.params.id,
+          req.body,
+        ),
+      }),
+    adminNotices: (req, res) => res.json(services.operacion.adminNotices()),
+    adminCreateNotice: (req, res) =>
+      res.status(201).json({
+        comunicado: services.operacion.createNotice(req.user.id, req.body),
+      }),
+    adminUpdateNotice: (req, res) =>
+      res.json({
+        comunicado: services.operacion.updateNotice(req.params.id, req.body),
+      }),
+    notices: (req, res) =>
+      res.json(services.operacion.notices(req.user, req.query)),
+    driverShifts: (req, res) => res.json(services.turnos.forDriver(req.user.id)),
+    driverPosition: (req, res) => {
+      services.operacion.addPosition(req.user.id, req.body);
+      res.status(204).end();
+    },
+    driverVehicleState: (req, res) =>
+      res.json(services.operacion.setVehicleState(req.user.id, req.body)),
+    driverIncidents: (req, res) =>
+      res.json(services.operacion.driverIncidents(req.user.id)),
     lines: (req, res) =>
       res.json({ lineas: services.red.lines(req.query.todas === "1") }),
     routes: (req, res) => res.json(services.red.routes(req.params.id)),

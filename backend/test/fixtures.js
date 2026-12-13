@@ -29,7 +29,7 @@ function fixtures(db) {
     (3,'TP03','Terminal',-23.63,-70.38,1),(4,'TP04','Retorno',-23.64,-70.41,1);
     INSERT INTO recorrido_paradero(id,recorrido_id,paradero_id,posicion) VALUES
     (1,1,1,1),(2,1,2,2),(3,1,3,3),(4,2,3,1),(5,2,4,2),(6,2,1,3),(7,3,4,1),(8,3,2,2);
-    INSERT INTO vehiculo VALUES
+    INSERT INTO vehiculo(id,patente,codigo_vinculacion,activo) VALUES
     (1,'TEST01','TEST01',1),(2,'TEST02','TEST02',1),(3,'TEST03','TEST03',0),(4,'TEST04','TEST04',1);
     INSERT INTO servicio(id,vehiculo_id,conductor_id,recorrido_id,estado,ultima_posicion,inicio) VALUES
     (1,1,4,1,'activo',1,'2026-11-17T12:00:00.000Z'),(2,2,5,3,'activo',1,'2026-11-17T12:00:00.000Z');`);

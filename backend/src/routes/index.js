@@ -94,6 +94,26 @@ function routes(controller, repo, config) {
     admin,
     controller.adminReplaceRouteStops,
   );
+  router.get("/admin/turnos", auth, admin, controller.adminShifts);
+  router.post("/admin/turnos", auth, admin, controller.adminCreateShift);
+  router.patch("/admin/turnos/:id", auth, admin, controller.adminUpdateShift);
+  router.get("/admin/monitoreo", auth, admin, controller.monitoring);
+  router.get("/admin/incidencias", auth, admin, controller.adminIncidents);
+  router.patch(
+    "/admin/incidencias/:id",
+    auth,
+    admin,
+    controller.adminResolveIncident,
+  );
+  router.get("/admin/comunicados", auth, admin, controller.adminNotices);
+  router.post("/admin/comunicados", auth, admin, controller.adminCreateNotice);
+  router.patch(
+    "/admin/comunicados/:id",
+    auth,
+    admin,
+    controller.adminUpdateNotice,
+  );
+  router.get("/comunicados", optionalSession, controller.notices);
   router.get("/red/lineas", controller.lines);
   router.get("/red/lineas/:id/recorridos", controller.routes);
   router.get("/red/recorridos/:id/paraderos", controller.stops);
@@ -147,6 +167,25 @@ function routes(controller, repo, config) {
     controller.updateRequest,
   );
   router.get("/conductor/servicio/solicitudes", auth, driver, controller.inbox);
+  router.get("/conductor/turnos", auth, driver, controller.driverShifts);
+  router.post(
+    "/conductor/servicio/posicion",
+    auth,
+    driver,
+    controller.driverPosition,
+  );
+  router.put(
+    "/conductor/vehiculo/estado",
+    auth,
+    driver,
+    controller.driverVehicleState,
+  );
+  router.get(
+    "/conductor/incidencias",
+    auth,
+    driver,
+    controller.driverIncidents,
+  );
   return router;
 }
 module.exports = { routes, photoRoutes };

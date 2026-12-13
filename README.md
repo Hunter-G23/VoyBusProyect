@@ -63,6 +63,16 @@ Contraseña: `VoyBusDemo2026!`. Solo para desarrollo.
 | Administrador | `admin@example.test` |
 | Pasajero inactivo | `inactivo@example.test` |
 
+El seed también deja datos para probar la operación (Entrega 3): `conductor@` tiene un turno que se puede iniciar ahora y otro mañana, `conductor2@` uno hoy y `sinservicio@` uno atrasado que aparece como alerta en Monitoreo; BUS002 queda «con falla» con una incidencia abierta; hay dos comunicados vigentes (uno general y otro de la línea 104). Las fechas se calculan al correr el seed, así que vuelve a ejecutarlo antes de una demo.
+
+## Recorrido de prueba por rol
+
+1. **Administrador** (`admin@`): Estado de líneas → Menú de administración. Monitoreo, Turnos (asignar o cancelar), Comunicados, Líneas, Usuarios, Vehículos (con QR para imprimir) y Red.
+2. **Conductor** (`conductor@`): Mis turnos → Iniciar este turno. Con el servicio activo: Mostrar QR, Compartir mi ubicación (GPS cada 5 s), bandeja de solicitudes, Estado del vehículo.
+3. **Pasajero** (`pasajero@`): Mapa y Líneas sin cuenta; con cuenta, Mi viaje → Escanear QR o escribir el código del bus → destino → comprobante. La solicitud aparece en la bandeja del conductor.
+
+El QR necesita cámara: en Expo Go funciona con el teléfono; en web usa la cámara del PC si existe y, si no, el código manual.
+
 ## Pruebas
 
 ```powershell
@@ -79,4 +89,5 @@ La carga crea una base temporal y escribe [el informe RNF03](docs/entrega3/RNF03
 ## Estructura y documentos
 
 - `backend/`: API Express y SQLite; `front/`: aplicación Expo; `e2e/`: pruebas de extremo a extremo; `scripts/`: utilidades.
-- [ERS v3](docs/entrega3/ERS_VoyBus_v3.docx), [TRD](docs/TRD.md), [APP-FLOW](docs/APP-FLOW.md) y [LOGIN](docs/LOGIN.md).
+- [ERS v3.2](docs/entrega3/ERS_VoyBus_v3.2.docx) (vigente), [TRD](docs/TRD.md), [APP-FLOW](docs/APP-FLOW.md) y [LOGIN](docs/LOGIN.md).
+- Entrega 3: [presentación](docs/entrega3/Presentacion_Entrega3_VoyBus.pptx), [matriz de trazabilidad](docs/entrega3/matriz-trazabilidad.xlsx), [modelo relacional](docs/entrega3/modelo-relacional.md), [planificación y Gantt](docs/entrega3/PLANIFICACION_CIERRE.md), [tablero](docs/entrega3/TABLERO.md) y [guion del video](docs/entrega3/GUION_VIDEO.md).

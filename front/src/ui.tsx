@@ -425,10 +425,13 @@ export function Loading({ message, active = true }: { message?: string; active?:
     <Text style={{ flex: 1, color: theme.ink, fontFamily: theme.fonts.body, fontSize: 16, lineHeight: 24 }}>{slow ? t("common.stillLoading") : message ?? t("common.loading")}</Text>
   </Animated.View>;
 }
-export function Empty({ title, text }: { title: string; text: string }) {
+export function Empty({ title, text, icon }: { title: string; text: string; icon?: IconName }) {
   const theme = useTheme();
   const entrance = useFadeSlideEntrance(title, 6);
   return <Animated.View style={[{ gap: 10, paddingVertical: 24 }, entrance]}>
+    {icon && <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: theme.surface, alignItems: "center", justifyContent: "center", marginBottom: 4 }}>
+      <Icon name={icon} size={28} color={theme.action} />
+    </View>}
     <Text accessibilityRole="header" style={{ fontFamily: theme.fonts.bold, fontSize: 22, color: theme.ink }}>{title}</Text>
     <Text style={{ fontFamily: theme.fonts.body, fontSize: 16, lineHeight: 24, color: theme.muted }}>{text}</Text>
   </Animated.View>;

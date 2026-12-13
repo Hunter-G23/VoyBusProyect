@@ -14,6 +14,10 @@ import { notify, useNotificationPreferences } from './notify';
 import { useUserLocation } from './useUserLocation';
 import type { UserLocation } from './mapTypes';
 import { useConfirm, usePulse } from './confirm';
+import { QrScanner } from './QrScanner';
+import { useShortcut } from './shortcuts';
+import { codeFromQr } from './QrCode';
+import { PassengerComunicados } from './Comunicados';
 
 type NearbyVehicle = { servicio_id: number; vehiculo: string; linea: string; distancia_m: number };
 
@@ -37,6 +41,7 @@ function PassengerTrip({ user }: { user: User }) {
   const current = useResource<CurrentTrip>('/viaje/actual');
   const [code, setCode] = useState(''); const [action, setAction] = useState(''); const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [scanning, setScanning] = useState(false);
   const successPulse = usePulse(success);
   const [proximity, setProximity] = useState(false);
   const [nearby, setNearby] = useState<{ location: UserLocation; vehicles: NearbyVehicle[] } | null>(null);
@@ -57,6 +62,7 @@ function PassengerTrip({ user }: { user: User }) {
   const request = !link ? null : fetchedReceipt?.id === receiptId &&
     (!savedReceipt || fetchedReceipt.actualizada_en >= savedReceipt.actualizada_en)
     ? fetchedReceipt : savedReceipt ?? initialReceipt;
+  useShortcut('scanQr', () => { if (!link) { setError(''); setScanning(true); } });
   const hasActive = !!request && ['pendiente', 'reconocida'].includes(request.estado);
   const receiptPulse = usePulse(request?.estado === 'cancelada' ? request.id : null);
   const previous = useRef<{ id: number; state: string } | null>(null);
@@ -94,13 +100,20 @@ function PassengerTrip({ user }: { user: User }) {
     catch (reason) { setError((reason as Error).message); }
     finally { setAction(''); lock.current = false; }
   }
-  function linkVehicle() {
+  function linkVehicle(value = code) {
     Keyboard.dismiss();
     return perform('link', async () => {
-      await post('/viaje/vincular', { codigo_vehiculo: code });
+      await post('/viaje/vincular', { codigo_vehiculo: value });
       setProximity(false); setNearby(null); setNearbyVehicle(null);
       await current.reload(true);
     });
+  }
+  function onScan(text: string) {
+    setScanning(false);
+    const scanned = codeFromQr(text);
+    if (!/^[\w-]{2,40}$/.test(scanned)) { setError(t('trip.scanInvalid')); return; }
+    setCode(scanned);
+    void linkVehicle(scanned);
   }
   function findNearby() {
     Keyboard.dismiss(); setError(''); setNearby(null); setNearbyVehicle(null); setProximity(true);
@@ -204,7 +217,6 @@ function PassengerTrip({ user }: { user: User }) {
   return <View style={styles.page} onStartShouldSetResponder={() => { Keyboard.dismiss(); return false; }}>
     <Text accessibilityRole="header" style={styles.title}>{t('trip.title')}</Text>
     <Text style={styles.subtitle}>{t(link ? 'trip.linkedHelp' : 'trip.board')}</Text>
-    <Steps current={step} />
     {current.loading && !current.data && !current.error && <SkeletonRows count={3} />}
     {!!current.error && <Notice message={current.error} stale={!!current.data} retry={busy ? undefined : current.reload} />}
     <StepTransition stepKey={step}><View style={{ gap: 22 }}>
@@ -212,6 +224,8 @@ function PassengerTrip({ user }: { user: User }) {
         <Icon name="bus-outline" size={30} color={theme.action} /><Text style={styles.section}>{t('trip.link')}</Text>
         <Field label={t('trip.code')} value={code} onChangeText={setCode} autoCapitalize="characters" autoCorrect={false} returnKeyType="done" onSubmitEditing={() => { Keyboard.dismiss(); if (code.trim() && !busy) void linkVehicle(); }} placeholder={t('trip.codeHint')} editable={!busy} />
         <Button title={t('trip.linkAction')} onPress={() => void linkVehicle()} busy={action === 'link'} disabled={busy || !code.trim()} />
+        <Button title={t('trip.scan')} onPress={() => { setError(''); setScanning(open => !open); }} disabled={busy} secondary expanded={scanning} />
+        {scanning && <QrScanner onScan={onScan} onClose={() => setScanning(false)} />}
         <Button title={t('trip.nearby')} onPress={findNearby} busy={locating || action === 'nearby'} disabled={busy} secondary />
         {proximity && ['denied', 'unavailable', 'insecure'].includes(location.status) && <Notice message={t('trip.locationError')} />}
         {nearby?.vehicles.length === 0 && <Notice kind="info" message={t('trip.noNearby')} />}
@@ -260,5 +274,8 @@ function PassengerTrip({ user }: { user: User }) {
     {!!error && <Notice message={error} />}
     {!!success && <Animated.View style={successPulse}><Notice kind="success" message={success} /></Animated.View>}
     {attempt && <Button title={t('trip.check')} onPress={() => void current.reload()} secondary busy={current.loading} disabled={busy} />}
+    {/* La acción va primero; el progreso y los avisos acompañan debajo. */}
+    <Steps current={step} />
+    <PassengerComunicados max={1} />
   </View>;
 }

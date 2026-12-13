@@ -1,6 +1,6 @@
 ﻿import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { login } from './helpers';
+import { login, openLines } from './helpers';
 
 async function targets(page: Page) {
   await expect.poll(async () => page.locator('button,[role="button"],[role="tab"],[role="radio"],a,input,select,textarea').evaluateAll(elements => elements.flatMap(element => {
@@ -14,8 +14,7 @@ async function noOverflow(page: Page) {
 }
 
 test('390px controls have 48px targets across passenger forms and screens', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Líneas', exact: true })).toBeVisible(); await targets(page);
+  await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/'); await openLines(page); await targets(page);
   await page.getByRole('button', { name: /^102,/ }).click(); await page.getByRole('radio').first().click();
   await expect(page.getByTestId('ordered-stops')).toBeVisible(); await targets(page);
   await page.getByRole('tab', { name: 'Mapa', exact: true }).click();
@@ -37,8 +36,7 @@ test('390px controls have 48px targets across passenger forms and screens', asyn
 });
 
 test('195px layout has no horizontal overflow in Lines, My trip and Profile', async ({ page }, info) => {
-  await page.setViewportSize({ width: 195, height: 844 }); await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Líneas', exact: true })).toBeVisible(); await noOverflow(page);
+  await page.setViewportSize({ width: 195, height: 844 }); await page.goto('/'); await openLines(page); await noOverflow(page);
   await page.screenshot({ path: info.outputPath('lines-195.png'), fullPage: true });
   await login(page); await page.getByRole('tab', { name: 'Mi viaje', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Mi viaje', exact: true })).toBeVisible(); await noOverflow(page);
@@ -53,14 +51,14 @@ test('195px layout has no horizontal overflow in Lines, My trip and Profile', as
 
 test('keyboard focus is visible and reduced motion preserves navigation', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' }); await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Líneas', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Mapa', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Tab');
   await expect.poll(() => page.evaluate(() => { const style = getComputedStyle(document.activeElement!); return style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= 3; })).toBe(true);
   // First stop is the settings gear; the next one is Ingresar.
   await expect(page.getByRole('button', { name: 'Ajustes', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter'); await expect(page.getByLabel('Correo electrónico', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Volver', exact: true }).click();
+  await page.getByRole('button', { name: 'Volver', exact: true }).click(); await openLines(page);
   await page.getByRole('button', { name: /^102,/ }).click(); await page.getByRole('radio').first().click();
   await expect(page.getByTestId('ordered-stops')).toBeVisible();
   await page.getByRole('button', { name: 'Ir a mi viaje', exact: true }).click();

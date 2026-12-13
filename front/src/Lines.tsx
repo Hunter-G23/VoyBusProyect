@@ -6,12 +6,13 @@ import { Back, Button, Empty, FavoriteButton, Icon, LinePlate, SkeletonRows, Not
 import { useTheme } from "./theme";
 import { useLanguage } from "./i18n";
 import "./i18n/lines";
+import { useShortcut } from "./shortcuts";
 import {
   focusRing, motion, ScalePressable, ScrollReveal, StepTransition, useChoreography,
   useFadeSlideEntrance, useListEntrance, useNativeDriver, useReducedMotion, type PressState,
 } from "./motion";
 import { addFavorite, removeFavorite, useFavorites } from "./favorites";
-import { CoastHero } from "./CoastHero";
+import { LinesHeader } from "./LinesHeader";
 
 export type LinesProps = {
   onTrip: () => void; user?: User | null; onLogin?: () => void; selectedLine?: Line | null; onLineNavigation?: () => void;
@@ -60,6 +61,7 @@ export function Lines({ onTrip, user = null, onLogin, selectedLine, onLineNaviga
     (!needle || searchable(`${item.codigo} ${item.nombre}`).includes(needle))
   ) ?? [];
   const searchRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  useShortcut('searchLine', () => searchRef.current?.focus());
   const catalogControls = useChoreography("lines-catalog-controls", 2);
   const catalogEntrance = useListEntrance("lines-catalog", list.length, !line && !!catalog.data);
   const detailSlot = useChoreography(line ? `line-detail-${line.id}` : "catalog", 3);
@@ -86,7 +88,7 @@ export function Lines({ onTrip, user = null, onLogin, selectedLine, onLineNaviga
     {line && <Back label={t("lines.list")} onPress={() => { Keyboard.dismiss(); setLine(null); setRoute(null); onLineNavigation?.(); }} />}
     {line
       ? <Animated.View style={detailSlot(0, "lead")}><Text accessibilityRole="header" style={styles.title}>{line.nombre}</Text></Animated.View>
-      : <CoastHero title={t("lines.title")} subtitle={t("lines.intro")} />}
+      : <LinesHeader lines={catalog.data?.lineas} />}
     {reminder && <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
       <Notice kind="info" message={t("lines.reminder")} />
       {onLogin && <Button title={t("lines.login")} onPress={onLogin} />}

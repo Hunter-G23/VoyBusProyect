@@ -1,15 +1,23 @@
 ﻿import React from 'react';
 import { Animated, ScrollView, Text, View } from 'react-native';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiJson, useIdempotentPost } from './api';
 import { useResource } from './useResource';
-import type { Inbox, Route, Stop } from './types';
+import type { Comunicado, EstadoOperativo, Incidencia, Inbox, Route, Stop, Turno } from './types';
 import { Button, Empty, Icon, SkeletonRows, Notice, useStyles } from './ui';
 import { useTheme } from './theme';
 import { useLanguage } from './i18n';
 import { useFadeSlideEntrance, useListEntrance, ScrollReveal } from './motion';
 import { useConfirm } from './confirm';
+import { notify } from './notify';
+import { QrCode, qrPayload } from './QrCode';
+import { Comunicados } from './Comunicados';
+import { GpsPanel, IncidentList, ShiftList, VehicleStatePanel } from './DriverPanels';
 import './i18n/driver';
+// Campos que agrega la Entrega 3 a la bandeja (contrato en .orquestar/tareas/entrega3-contrato.md).
+type DriverInbox = Inbox & {
+  servicio: { estado_operativo?: EstadoOperativo; turno_id?: number | null } | null; comunicados?: Comunicado[];
+};
 type Options = {
   vehiculos: { id: number; codigo_vinculacion: string; patente: string }[];
   recorridos: (Route & { linea: string })[];
@@ -18,9 +26,13 @@ type Options = {
 export function Driver() {
   const theme = useTheme(); const styles = useStyles(); const { t, language } = useLanguage();
   const confirm = useConfirm();
-  const inbox = useResource<Inbox>('/conductor/servicio/solicitudes', true); const service = inbox.data?.servicio;
+  const inbox = useResource<DriverInbox>('/conductor/servicio/solicitudes', true); const service = inbox.data?.servicio;
   const options = useResource<Options>(inbox.data && !service ? '/conductor/opciones' : null);
   const routeStops = useResource<{ paraderos: Stop[] }>(service ? `/red/recorridos/${service.recorrido_id}/paraderos` : null);
+  const shifts = useResource<{ turnos: Turno[] }>(inbox.data && !service ? '/conductor/turnos' : null, true);
+  const incidents = useResource<{ incidencias: Incidencia[] }>(service ? '/conductor/incidencias' : null);
+  const [showQr, setShowQr] = useState(false);
+  const knownShifts = useRef<Set<number> | null>(null);
   const [vehicleId, setVehicleId] = useState<number>();
   const [routeId, setRouteId] = useState<number>();
   const [action, setAction] = useState('');
@@ -57,9 +69,24 @@ export function Driver() {
   const stopCount = inbox.data?.paraderos.length ?? 0;
   const entrance = useListEntrance('driver-inbox', stopCount + (inbox.data?.solicitudes.length ?? 0), !!service);
   const contentEntrance = useFadeSlideEntrance(service ? `service-${service.codigo_vinculacion}` : inbox.data ? 'no-service' : null, 8);
+  const qrEntrance = useFadeSlideEntrance(showQr ? 'qr' : null, 8, true);
   const count = (value: number) => t(value === 1 ? 'driver.one' : 'driver.many', { count: value });
   const noticeCount = (value: number) => t(value === 1 ? 'driver.oneNotice' : 'driver.manyNotices', { count: value });
   const time = (value: string | Date) => { const date = new Date(value); return Number.isFinite(date.getTime()) ? date.toLocaleTimeString(language === 'es' ? 'es-CL' : 'en-GB') : t('driver.invalidTime'); };
+
+  // Avisa de los turnos que aparecen respecto de la carga anterior (la primera carga solo fija la referencia).
+  useEffect(() => {
+    const list = shifts.data?.turnos;
+    if (!list) return;
+    const previous = knownShifts.current;
+    knownShifts.current = new Set(list.map(turno => turno.id));
+    if (!previous) return;
+    for (const turno of list.filter(item => item.estado === 'programado' && !previous.has(item.id))) {
+      const route = t('driver.routeOption', { line: turno.recorrido.linea, route: turno.recorrido.nombre, direction: turno.recorrido.sentido });
+      void notify(t('driver.shiftNewTitle'), t('driver.shiftNewBody', { route, when: new Date(turno.inicio).toLocaleString(language === 'es' ? 'es-CL' : 'en-GB') })).catch(() => {});
+    }
+  }, [shifts.data]);
+  useEffect(() => { if (!service) setShowQr(false); }, [service?.id]);
 
   async function requestStart() {
     const vehicle = vehicles.find(item => item.id === vehicleId);
@@ -78,6 +105,10 @@ export function Driver() {
     });
     if (!ok) return;
     await perform('start', () => post('/conductor/servicio', { vehiculo_id: vehicleId, recorrido_id: routeId }));
+  }
+
+  function startShift(turno: Turno) {
+    return perform(`shift-${turno.id}`, async () => { await post('/conductor/servicio', { turno_id: turno.id }); await shifts.reload(true); });
   }
 
   async function requestClose() {
@@ -122,6 +153,7 @@ export function Driver() {
     {!!inbox.error && <Notice message={inbox.error} retry={busy ? undefined : inbox.reload} stale={!!inbox.data} />}
     {!!error && <Notice message={error} />}
     {inbox.data && <Animated.View style={[{ gap: 16 }, contentEntrance]}>
+      <Comunicados items={inbox.data.comunicados} />
       {service && <View style={[styles.panel, { borderWidth: 2, borderColor: theme.border }]}>
         <Icon name="bus-outline" color={theme.action} size={30} /><Text style={styles.section}>{service.codigo_vinculacion}</Text>
         <Text style={styles.body}>{t('driver.service', { line: service.linea, direction: service.sentido })}</Text>
@@ -135,10 +167,23 @@ export function Driver() {
         {nextStop && <Button title={t('driver.advance', { name: nextStop.nombre })} disabled={busy || !!routeStops.error}
           busy={action === 'advance'} onPress={() => void perform('advance', () => post('/conductor/servicio/avance', { posicion: nextStop.posicion }, service.id))} />}
         {routeStops.data && !nextStop && <Text style={styles.small}>{t('driver.lastStop')}</Text>}
+        <Button title={t(showQr ? 'driver.hideQr' : 'driver.showQr')} secondary expanded={showQr} onPress={() => setShowQr(open => !open)} />
+        {showQr && <Animated.View style={[{ gap: 12 }, qrEntrance]}>
+          <QrCode value={qrPayload(service.codigo_vinculacion)} size={260} label={t('driver.qrLabel', { code: service.codigo_vinculacion })} />
+          <Text style={[styles.code, { alignSelf: 'center' }]}>{service.codigo_vinculacion}</Text>
+          <Text style={styles.small}>{t('driver.qrHelp')}</Text>
+        </Animated.View>}
         <Button title={t('driver.close')} secondary busy={action === 'close'} disabled={busy} onPress={() => void requestClose()} />
       </View>}
+      {service && <ScrollReveal><GpsPanel /></ScrollReveal>}
+      {service && <ScrollReveal><VehicleStatePanel current={service.estado_operativo ?? 'operativo'} onSaved={() => { void inbox.reload(true); void incidents.reload(true); }} /></ScrollReveal>}
+      {service && <ScrollReveal><IncidentList incidencias={incidents.data?.incidencias ?? []} /></ScrollReveal>}
       {!service && <View style={{ gap: 12 }}>
         <Empty title={t('driver.noService')} text={t('driver.noServiceHelp')} />
+        {!!shifts.error && <Notice message={shifts.error} retry={busy ? undefined : shifts.reload} stale={!!shifts.data} />}
+        {!shifts.data && !shifts.error && <SkeletonRows count={2} />}
+        {shifts.data && <ShiftList turnos={shifts.data.turnos} action={action} disabled={busy} onStart={turno => void startShift(turno)} />}
+        <Text accessibilityRole="header" style={styles.section}>{t('driver.manualTitle')}</Text>
         {!options.data && !options.error && <SkeletonRows count={2} />}
         {!!options.error && <Notice message={options.error} retry={busy ? undefined : options.reload} stale={!!options.data} />}
         {options.data && <View style={styles.panel}>

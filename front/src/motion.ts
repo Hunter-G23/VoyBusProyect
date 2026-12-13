@@ -24,11 +24,14 @@ export const motion = {
   sheet: 320, sheetEasing: sheetEase,
   // App content entering after the launch sequence (see Launch.tsx).
   appIn: 320,
+  // Tab pages sliding a full screen width (App.tsx): ~300 ms settle, a few px of overshoot, ends promptly.
+  pageSpring: { damping: 26, stiffness: 240, mass: 1, restDisplacementThreshold: 0.5, restSpeedThreshold: 0.5 } as const,
 } as const;
 export const useNativeDriver = Platform.OS !== "web";
 
 export type ReduceMotionPreference = "system" | "on" | "off";
 let reducedMotion = true;
+let motionKnown = false;
 let motionOverride: ReduceMotionPreference = "system";
 const motionListeners = new Set<() => void>();
 let motionSubscription: ReturnType<typeof AccessibilityInfo.addEventListener> | undefined;
@@ -46,6 +49,7 @@ export function setReduceMotionPreference(value: ReduceMotionPreference) {
 function updateReducedMotion(value: boolean) {
   motionVersion += 1;
   reducedMotion = value;
+  motionKnown = true;
   motionListeners.forEach((notify) => notify());
 }
 function subscribeMotion(listener: () => void) {
@@ -67,6 +71,11 @@ function subscribeMotion(listener: () => void) {
 }
 export function useReducedMotion() {
   return useSyncExternalStore(subscribeMotion, effectiveReducedMotion, () => true);
+}
+
+/** False until the system reduce-motion setting has been read; one-shot intros wait for it instead of assuming "reduced". */
+export function useReducedMotionKnown() {
+  return useSyncExternalStore(subscribeMotion, () => motionKnown || motionOverride !== "system", () => false);
 }
 
 export function usePressScale(options?: { scale?: number; disabled?: boolean }) {
@@ -120,30 +129,40 @@ export function ScalePressable({ style, onPressIn, onPressOut, scaleTo, ...props
     }));
 }
 
-export type ScreenDirection = "up" | "down" | "left" | "right";
+export type ScreenDirection = "up" | "down" | "left" | "right" | "push" | "pop" | "none";
 // Entrances identify the new screen or tab direction without moving content during ordinary updates.
+// The direction is frozen when the key changes: later re-renders (layout, data) must not replay the entrance.
+// "none": the screen is already moving in some other way (a sliding tab page) and enters as is.
 export function useScreenEntrance(key: string | number, direction: ScreenDirection = "up") {
   const reduced = useReducedMotion();
-  const progress = useRef(new Animated.Value(0)).current;
+  const [entry, setEntry] = useState({ key, direction });
+  if (entry.key !== key) setEntry({ key, direction });
+  const current = entry.key === key ? entry.direction : direction;
+  const progress = useRef(new Animated.Value(current === "none" ? 1 : 0)).current;
   useEffect(() => {
+    if (entry.direction === "none") return;
     progress.stopAnimation();
     progress.setValue(0);
-    const duration = reduced ? motion.reduced : direction === "up" ? motion.enter : motion.screen;
+    const duration = reduced ? motion.reduced : entry.direction === "up" || entry.direction === "push" || entry.direction === "pop" ? motion.enter : motion.screen;
     const animation = Animated.timing(progress, {
       toValue: 1, duration, easing: motion.easeOut, useNativeDriver,
     });
     animation.start();
     return () => { animation.stop(); progress.setValue(1); };
-  }, [key, direction, reduced, progress]);
+    // Only a new key (or a reduced-motion change) starts an entrance.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entry, reduced, progress]);
+  if (current === "none") return {};
   if (reduced) return { opacity: progress, transform: [] };
-  if (direction === "left" || direction === "right") {
-    const offset = direction === "right" ? 10 : -10;
+  if (current === "left" || current === "right" || current === "push" || current === "pop") {
+    // push/pop: a secondary screen (profile, settings) arrives from the right and leaves back toward it.
+    const offset = { right: 16, left: -16, push: 56, pop: -40 }[current];
     return {
       opacity: progress,
       transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [offset, 0] }) }],
     };
   }
-  const offsetY = direction === "down" ? -6 : 8;
+  const offsetY = current === "down" ? -6 : 8;
   return {
     opacity: progress,
     transform: [

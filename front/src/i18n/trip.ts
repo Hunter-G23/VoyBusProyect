@@ -1,6 +1,14 @@
 ﻿import { registerDictionary } from './index';
 registerDictionary('trip', {
   es: {
+    scan: "Escanear QR",
+    scanClose: "Cerrar el lector",
+    scanCamera: "Cámara para leer el QR del bus",
+    scanPermission: "Permite el acceso a la cámara para leer el QR del bus. También puedes escribir el código.",
+    scanDenied: "La cámara está bloqueada. Actívala en los ajustes del dispositivo o escribe el código del vehículo.",
+    scanAllow: "Permitir cámara",
+    scanNoCamera: "No pudimos usar la cámara. Escribe el código del vehículo.",
+    scanInvalid: "Ese QR no es de un bus de VoyBus. Prueba con otro o escribe el código.",
     nearby: "Estoy arriba de la micro",
     nearbyVehicle: "{code} · Línea {line} · a {distance} m",
     boardNearby: "Subirme a esta micro",
@@ -27,6 +35,14 @@ registerDictionary('trip', {
     welcome: 'Tu próxima parada, a un toque', intro: 'Cuando estés a bordo, ingresa el código del bus y elige dónde quieres bajar.', account: 'Viaja con tu cuenta', accountHelp: 'Así podrás consultar tu solicitud y mantenerla vinculada a tu viaje.', login: 'Ingresar o crear cuenta', passenger: 'Vista de pasajero', passengerHelp: 'Esta función está disponible para cuentas de pasajero. Puedes consultar la red desde Líneas.', title: 'Mi viaje', linkedHelp: 'Tu solicitud viaja con el servicio de este bus.', board: 'Ingresa el código visible en el bus cuando estés a bordo.', link: 'Vincula tu vehículo', code: 'Código del vehículo', codeHint: 'Por ejemplo, BUS001', linkAction: 'Vincular vehículo', vehicle: '{code} · Línea {line}', vehicleDetails: '{direction} · Patente {plate}', destination: 'Destino: {name} · {code}', receipt: 'Solicitud #{id} · {time}', pendingHelp: 'Tu solicitud está guardada. Aún no ha sido reconocida por el conductor.', stateHelp: 'Este es el último estado registrado por el servidor.', refresh: 'Actualizar seguimiento', polling: 'Se actualiza cada 5 segundos mientras esta pantalla está abierta.', ended: 'El servicio finalizó', endedHelp: 'Puedes consultar tu comprobante. No se pueden enviar nuevas solicitudes a este servicio.', where: '¿Dónde quieres bajar?', chooseHelp: 'Selecciona un paradero que aún no haya pasado.', passed: 'Ya pasó', passedSuffix: ', ya pasó', stop: 'Paradero {position}', radio: '{code}, {name}{passed}', uncertain: 'Hay un envío sin confirmar. Al reintentar se conserva el mismo destino y no se duplica la solicitud.', retry: 'Reintentar envío', send: 'Solicitar parada en {name}', select: 'Selecciona tu paradero', check: 'Comprobar mi viaje', clearError: 'La solicitud está confirmada, pero no pudimos limpiar el intento local.', restoreError: 'No pudimos recuperar el intento local. Comprueba tu viaje antes de enviar.', invalidAttempt: 'El intento local no es válido. Comprueba tu viaje antes de enviar.', empty: 'No hay paraderos disponibles', emptyHelp: 'Vuelve a consultar antes de solicitar una parada.', invalidTime: 'Hora no disponible', notification: 'Cambió el estado de tu solicitud', 'state.pendiente': 'Solicitud enviada', 'state.reconocida': 'Reconocida por el conductor', 'state.atendida': 'Solicitud atendida', 'state.cancelada': 'Solicitud cancelada', 'state.expirada': 'Solicitud expirada',
   },
   en: {
+    scan: "Scan QR",
+    scanClose: "Close scanner",
+    scanCamera: "Camera to read the bus QR code",
+    scanPermission: "Allow camera access to read the bus QR code. You can also type the code.",
+    scanDenied: "The camera is blocked. Turn it on in your device settings or type the vehicle code.",
+    scanAllow: "Allow camera",
+    scanNoCamera: "We could not use the camera. Type the vehicle code.",
+    scanInvalid: "That QR is not from a VoyBus bus. Try another or type the code.",
     nearby: "I’m on the bus",
     nearbyVehicle: "{code} · Line {line} · {distance} m away",
     boardNearby: "Board this bus",

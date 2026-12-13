@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, BackHandler, Keyboard, Platform, Text, View } from 'react-native';
 import { AdminLinesView } from './AdminLines';
+import { AdminMonitor } from './AdminMonitor';
 import { AdminNetwork } from './AdminNetwork';
+import { AdminNotices } from './AdminNotices';
 import { AdminReports } from './AdminReports';
+import { AdminShifts } from './AdminShifts';
 import { AdminUsers } from './AdminUsers';
 import { AdminVehicles } from './AdminVehicles';
 import { useLanguage } from './i18n';
@@ -10,7 +13,7 @@ import './i18n/admin';
 import { motion, useNativeDriver, useReducedMotion } from './motion';
 import { Back, MenuRow, useStyles, type IconName } from './ui';
 
-export type AdminSection = 'lines' | 'users' | 'vehicles' | 'network' | 'reports';
+export type AdminSection = 'monitor' | 'shifts' | 'notices' | 'lines' | 'users' | 'vehicles' | 'network' | 'reports';
 
 export type AdminHomeProps = {
   onBack: () => void;
@@ -26,6 +29,9 @@ function focusHeading(heading: React.ComponentRef<typeof Text> | null) {
 }
 
 const menuItems: readonly { key: AdminSection; icon: IconName }[] = [
+  { key: 'monitor', icon: 'speedometer-outline' },
+  { key: 'shifts', icon: 'calendar-outline' },
+  { key: 'notices', icon: 'megaphone-outline' },
   { key: 'lines', icon: 'pulse-outline' },
   { key: 'users', icon: 'people-outline' },
   { key: 'vehicles', icon: 'bus-outline' },
@@ -132,6 +138,9 @@ export function AdminHome({ onBack, initialSection = null }: AdminHomeProps) {
             </View>
           </>
         )}
+        {section === 'monitor' && <AdminMonitor />}
+        {section === 'shifts' && <AdminShifts />}
+        {section === 'notices' && <AdminNotices />}
         {section === 'users' && <AdminUsers />}
         {section === 'vehicles' && <AdminVehicles />}
         {section === 'network' && <AdminNetwork />}

@@ -16,6 +16,8 @@ import { focusRing, motion, ScalePressable, useFadeSlideEntrance, useListEntranc
 import { isMappablePosition } from './mapMarker';
 import { useUserLocation } from './useUserLocation';
 import { useConfirm, usePulse } from './confirm';
+import { PassengerComunicados } from './Comunicados';
+import { useShortcut } from './shortcuts';
 import './i18n/map';
 
 type Selection =
@@ -285,6 +287,9 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
     });
   }
 
+  useShortcut('locate', locate);
+  useShortcut('searchStop', openSearch);
+
   // ---- Presentation helpers
   const lineColor = (code: string, fallback?: string) => lines.find((line) => line.codigo === code)?.color ?? fallback ?? theme.action;
   const lineInk = (code: string) => lines.find((line) => line.codigo === code)?.color_texto ?? theme.onAction;
@@ -411,6 +416,8 @@ export function VehicleMap({ focusTarget }: { focusTarget?: MapFocusTarget }) {
     <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ paddingHorizontal: pad, paddingBottom: 16 }}>
       <Animated.View style={[{ gap: 12 }, contextEntrance]}>
+      {/* Dentro del panel: un aviso flotante tapaba el mapa y sus toques. */}
+      <PassengerComunicados lineId={lineId} max={1} />
       {searching ? (
         <>
           {!metadata.data && !metadata.error && <SkeletonRows count={4} />}
