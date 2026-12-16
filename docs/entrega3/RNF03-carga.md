@@ -24,3 +24,23 @@ El mapa reutiliza el JSON serializado mientras se mantengan la red y el estado p
 ## Criterio y traspaso
 
 **Las seis rutas medidas cumplen p95 ≤ 2000 ms y cero errores.** La mezcla final se ejecutó a las 05:55:44 UTC y `npm test && node scripts/carga.cjs` terminó con código 0 tras 122 pruebas correctas y 600 operaciones de carga. El umbral de la ERS aplica al catálogo y a la creación y lectura de solicitudes. Queda pendiente medir estas operaciones de solicitudes y la propagación a la bandeja RF14 en ≤ 7 s. Los tiempos corresponden al equipo local y a la red loopback.
+
+## Solicitudes y propagación a la bandeja (13-12-2026)
+
+`node scripts/carga.cjs` ahora agrega una fase de solicitudes. Prepara 100 pasajeros, cada uno con su sesión y su vínculo a BUS001, fuera del cronómetro. Después, 20 clientes concurrentes crean una solicitud por pasajero y leen su comprobante. Mientras tanto, la cuenta del conductor consulta la bandeja cada 5 s, igual que la app. La propagación se mide desde que empieza el envío de cada solicitud hasta la primera consulta de la bandeja que la muestra. La mezcla de seis rutas se ejecutó en la misma corrida.
+
+| Operación | p50 | p95 | p99 | Máximo | Errores |
+| --- | ---: | ---: | ---: | ---: | --- |
+| GET /red/lineas | 1,09 | 30,13 | 147,04 | 151,85 | 0 |
+| GET /red/mapa | 4,01 | 35,41 | 149,72 | 154,10 | 0 |
+| GET /red/vehiculos | 1,46 | 30,14 | 145,50 | 150,49 | 0 |
+| GET /red/paraderos/:id/llegadas | 1,46 | 31,59 | 146,08 | 151,01 | 0 |
+| POST /auth/login | 404,98 | 423,99 | 428,91 | 429,84 | 0 |
+| GET /viaje/actual | 1,58 | 28,99 | 146,53 | 151,27 | 0 |
+| POST /viaje/solicitudes | 61,10 | 65,50 | 65,87 | 66,24 | 0 |
+| GET /viaje/solicitudes/:id | 21,17 | 29,96 | 60,09 | 63,10 | 0 |
+| GET /conductor/servicio/solicitudes | 3,72 | 59,29 | 59,29 | 59,29 | 0 |
+
+Las 100 solicitudes llegaron a la bandeja. La propagación tuvo un p50 de 4,92 s, un p95 de 5,08 s y un máximo de 5,08 s, dentro del límite de 7 s. Casi todo ese tiempo corresponde a la espera entre consultas de la bandeja, no a la API.
+
+**RNF03 queda completo:** catálogo, creación y lectura de solicitudes cumplen p95 ≤ 2000 ms con cero errores, y la propagación a la bandeja (RF14) se mantiene en 7 s o menos. Las mediciones son locales y sobre loopback; una red móvil real agrega su propia latencia.

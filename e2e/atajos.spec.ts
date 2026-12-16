@@ -11,6 +11,8 @@ async function hold(page: Page, name: string) {
 
 test('mantener presionada una pestaña abre sus atajos y el atajo lleva a la acción', async ({ page }) => {
   await page.goto('/');
+  // La pantalla de inicio se salta con un toque: esperar a que salga para que el toque largo llegue a la pestaña.
+  await expect(page.getByRole('progressbar', { name: 'VoyBus' })).toHaveCount(0);
   // Líneas: el atajo enfoca la búsqueda.
   await hold(page, 'Líneas');
   const menu = page.getByRole('menu', { name: 'Atajos' });

@@ -33,6 +33,20 @@ function createApp(db, config, now = () => new Date(), verifyGoogle) {
     operacion: operacionService(db, repo, turnos, now),
   };
   const controller = controllers(services, config);
+  if (config.requireHttps) {
+    // RNF02: fuera de desarrollo las credenciales no viajan por HTTP. El proxy TLS informa X-Forwarded-Proto.
+    app.set("trust proxy", 1);
+    app.use((req, res, next) => {
+      if (req.secure) {
+        res.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+        return next();
+      }
+      if (req.path === "/api/health") return next();
+      res.status(426).json({
+        error: { codigo: "HTTPS_REQUERIDO", mensaje: "Esta API solo acepta conexiones seguras (HTTPS)." },
+      });
+    });
+  }
   app.use((req, res, next) => {
     res.set({
       "X-Content-Type-Options": "nosniff",

@@ -27,6 +27,9 @@ module.exports = {
   ),
   jwtSecret: signingKey(),
   production: process.env.NODE_ENV === "production",
+  // Producción exige HTTPS salvo que se desactive explícitamente (por ejemplo, una prueba local).
+  requireHttps:
+    process.env.NODE_ENV === "production" && process.env.REQUIRE_HTTPS !== "false",
   googleClientIds: {
     web: process.env.GOOGLE_WEB_CLIENT_ID?.trim(),
     ios: process.env.GOOGLE_IOS_CLIENT_ID?.trim(),

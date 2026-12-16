@@ -10,7 +10,7 @@ Esta ERS especifica cómo VoyBus permite consultar la red de micros de Antofagas
 
 | Control | Valor |
 | --- | --- |
-| Versión y fecha | 3.2 · 9 de diciembre de 2026 |
+| Versión y fecha | 3.2 · 13 de diciembre de 2026 |
 | Equipo según README | Juan Gomez y Benjamin Gutierrez |
 | Profesor y ayudante según plantilla | José Benítez Rojas · Diego Cortés |
 | Estado del documento | Especificación de Entrega 3 |
@@ -48,7 +48,7 @@ Implementado indica código y una prueba pertinente en el repositorio. Parcial i
 | RF23 | Implementado | mapTraffic.test.js: «mapa GTFS expone coordenadas GeoJSON e IDs reales y simula 4 buses por línea»; rf07.test.js: escritura cada cinco segundos; map.spec.ts: franjas de zoom |
 | RF24 | Implementado | gtfs.test.js: «trazado GTFS conserva esquinas y queda a 5 m o menos del original»; mapLayers.spec.ts: «traza rutas con geometría y colores GTFS» |
 | RF25 | Implementado | map.spec.ts: «buses appear by zoom band with fade and stay visible when a line filter pins them» y «map filters by future service ID and draws only the selected vehicle route» |
-| RF26 | Parcial | Pantalla Mapa y useUserLocation.ts / useUserLocation.web.ts. P01 exige validación en iPhone; sin prueba específica localizada |
+| RF26 | Implementado | ubicacion.spec.ts: permiso aceptado y denegado, GPS apagado, centrado y posición fuera de Antofagasta en móvil y escritorio web. |
 | RF27 | Implementado | favorites.spec.ts: «device favorites remind once and sync to the passenger account» y v2.test.js: favoritos propios e idempotentes |
 | RF28 | Implementado | profile.spec.ts: «each profile option opens a separate screen and Back returns to the menu» y pruebas de foto y contraseña; v2.test.js: historial propio |
 | RF29 | Implementado | ProfileAccount.tsx y perfil.test.js: vincular Google, verificar teléfono y correo, proteger último método y revocar sesiones. profile.spec.ts abre Cuenta y acceso. |
@@ -69,8 +69,8 @@ Implementado indica código y una prueba pertinente en el repositorio. Parcial i
 | RF44 | Implementado | backend/test/entrega3.test.js; e2e/entrega3.spec.ts; e2e/admin-operacion.spec.ts |
 | RF45 | Implementado | backend/test/entrega3.test.js; e2e/entrega3.spec.ts; e2e/admin-operacion.spec.ts |
 | RNF01 | Implementado | integration.test.js: firma, vencimiento, roles y cookie; auth-providers.test.js: renovación y límites de SMS. |
-| RNF02 | Parcial | integration.test.js: respuestas sin secretos; auth-providers.test.js: Twilio sin registrar el código. HTTPS y registros de producción por comprobar. |
-| RNF03 | Parcial | RNF03-carga.md: seis rutas con p95 mixto entre 41,43 y 551,71 ms y cero errores. Faltan solicitudes y propagación a la bandeja. |
+| RNF02 | Implementado | integration.test.js: respuestas sin secretos; auth-providers.test.js: Twilio sin registrar el código; https.test.js: en producción HTTP recibe 426 y HTTPS agrega HSTS. |
+| RNF03 | Implementado | RNF03-carga.md (13-12-2026): p95 máximo 423,99 ms, crear solicitud 65,50 ms y leer 29,96 ms con cero errores; propagación a la bandeja de 5,08 s como máximo. |
 | RNF04 | Implementado | integration.test.js: reintentos concurrentes, restricciones y reinicio real; migration.test.js: migración repetible. |
 | RNF05 | Parcial | a11y.spec.ts: contraste, controles de 48, foco y movimiento reducido. P18 pendiente en teléfono. |
 | RNF06 | Implementado | front/src/api.ts: cancelación a los 10 s; voybus.spec.ts: envío incierto y reintento; integration.test.js: respuesta perdida. |
@@ -91,12 +91,12 @@ Los módulos siguen la rúbrica de Entrega 3. Completo significa estado Implemen
 | Módulo | Requisitos | Total | Completos | Parciales | Brecha declarada |
 | --- | --- | --- | --- | --- | --- |
 | ACC · Acceso y cuentas | RF01, RF02, RF03, RF19, RF20, RF21, RF22, RF27, RF28, RF29, RF30, RF31, RF32, RF33, RF34, RF35 | 16 | 15/16 | 1 | RF35: falta recorrer los flujos con VoiceOver y TalkBack y texto al 150 % en teléfono (P18). |
-| RED · Red de transporte | RF04, RF05, RF06, RF07, RF23, RF24, RF25, RF26 | 8 | 7/8 | 1 | RF26: sin prueba automatizada ni prueba en iPhone de permisos y centrado (P01). |
+| RED · Red de transporte | RF04, RF05, RF06, RF07, RF23, RF24, RF25, RF26 | 8 | 8/8 | 0 | RF26 probado en web con GPS simulado; falta repetirlo en iPhone (P01). |
 | VIA · Viaje y solicitud de parada | RF08, RF09, RF10, RF11, RF12, RF38, RF43 | 7 | 7/7 | 0 | Falta probar cercanía y QR en teléfono con cámara y permisos reales. |
 | VEH · Conductor, turnos y vehículos | RF13, RF14, RF15, RF17, RF40, RF41, RF42 | 7 | 7/7 | 0 | Falta un recorrido real con el teléfono del conductor enviando GPS (RF42). |
 | ADM · Administración de red y operación | RF16, RF18, RF36, RF44 | 4 | 4/4 | 0 | Sin brechas funcionales. El monitoreo se actualiza por consulta, sin push. |
 | NTF · Notificaciones y avisos | RF37, RF39, RF45 | 3 | 2/3 | 1 | RF37: falta comprobar la entrega del aviso local en teléfono. No hay push remoto. |
-| Total | RF01–RF45 | 45 | 42/45 | 3 | Ningún requisito queda sin implementar. |
+| Total | RF01–RF45 | 45 | 43/45 | 2 | Ningún requisito queda sin implementar. |
 
 | ID | Requisito | Módulo | Estado |
 | --- | --- | --- | --- |
@@ -125,7 +125,7 @@ Los módulos siguen la rúbrica de Entrega 3. Completo significa estado Implemen
 | RF23 | Actualizar el mapa con GPS simulado | RED | Implementado |
 | RF24 | Dibujar trazados GTFS | RED | Implementado |
 | RF25 | Filtrar micros por línea | RED | Implementado |
-| RF26 | Centrar en mi ubicación | RED | Parcial |
+| RF26 | Centrar en mi ubicación | RED | Implementado |
 | RF27 | Gestionar favoritos | ACC | Implementado |
 | RF28 | Navegar el perfil por subpantallas | ACC | Implementado |
 | RF29 | Gestionar cuenta y acceso | ACC | Implementado |
@@ -936,7 +936,7 @@ map.spec.ts: «buses appear by zoom band with fade and stay visible when a line 
 
 ## RF26 Centrar en mi ubicación
 
-Estado de implementación · Parcial
+Estado de implementación · Implementado
 
 Mapa · Visitante o usuario · Permiso y geo­localización disponibles
 
@@ -958,7 +958,7 @@ CA26.1  Probar permiso aceptado y denegado, GPS apagado, centrado y posición fu
 
 ### Evidencia para la evaluación
 
-Pantalla Mapa y useUserLocation.ts / useUserLocation.web.ts. P01 exige validación en iPhone; sin prueba específica localizada.
+Implementado · ubicacion.spec.ts recorre permiso aceptado, permiso denegado, GPS apagado y posición fuera de Antofagasta en móvil y escritorio web, con geolocalización simulada. En teléfono usa useUserLocation.ts con expo-location; la prueba en iPhone sigue en P01.
 
 ## RF27 Gestionar favoritos
 
@@ -1612,7 +1612,7 @@ Las respuestas de cuenta no deben incluir hashes, contraseñas ni secretos de pr
 
 Inspeccionar respuestas y registros de API y proveedores, configuración HTTPS y secreto JWT de producción. Usar datos ficticios en las pruebas.
 
-Parcial · integration.test.js: respuestas sin secretos; auth-providers.test.js: Twilio sin registrar el código. HTTPS y registros de producción por comprobar.
+Implementado · integration.test.js: respuestas sin secretos; auth-providers.test.js: Twilio sin registrar el código. Con NODE_ENV=production la API exige HTTPS detrás de un proxy TLS: una petición HTTP recibe 426 HTTPS_REQUERIDO sin procesar credenciales y una HTTPS recibe Strict-Transport-Security (https.test.js). Solo /api/health responde por HTTP para el balanceador.
 
 ### RNF03 Tiempo de respuesta
 
@@ -1620,7 +1620,7 @@ En el entorno documentado y con 20 usuarios concurrentes, el percentil 95 de las
 
 Verificación: Ejecutar 100 operaciones válidas por tipo, conservar tiempos, tasa de error y configuración del equipo/red. La propagación a RF14 debe ocurrir en hasta 7 segundos con la vista abierta y conectada.
 
-Parcial · RNF03-carga.md registra 20 clientes concurrentes, 100 operaciones por tipo y cero errores. En p95 aislado y mixto final, respectivamente, los resultados fueron líneas 39,95 y 41,94 ms, mapa 185,61 y 45,42 ms, vehículos 37,82 y 43,21 ms, llegadas 136,50 y 43,10 ms, login 477,62 y 551,71 ms, y viaje actual 80,25 y 41,43 ms. Quedan por medir creación y lectura de solicitudes y la propagación a RF14 en hasta 7 s.
+Implementado · RNF03-carga.md registra 20 clientes concurrentes, 100 operaciones por tipo y cero errores. En p95 aislado y mixto final, respectivamente, los resultados fueron líneas 39,95 y 41,94 ms, mapa 185,61 y 45,42 ms, vehículos 37,82 y 43,21 ms, llegadas 136,50 y 43,10 ms, login 477,62 y 551,71 ms, y viaje actual 80,25 y 41,43 ms. La medición del 13-12-2026 agrega 100 pasajeros vinculados: crear solicitud tuvo p95 de 65,50 ms y leer el comprobante, 29,96 ms, sin errores. Las 100 solicitudes llegaron a la bandeja del conductor, consultada cada 5 s, en 5,08 s como máximo.
 
 ### RNF04 Consistencia
 
@@ -1840,19 +1840,17 @@ En la demostración, mostrar cancelación y cierre desde Mi viaje, gestión del 
 | 1.0 | 11-11-2026 | Línea base con 18 RF, 8 RNF y nueve requisitos seleccionados para Entrega 2. | Propuesta |
 | 3.0 | 28-11-2026 | Estado por requisito, acceso y sesiones, mapa GTFS, favoritos, perfil y ajustes. Modelo y trazabilidad actualizados. Alcance pendiente del viaje, administración, perfil y calidad. | Entrega 3 |
 | 3.1 | 28-11-2026 | Viaje por cercanía, aviso de espera, operación del conductor, administración, perfil, doble verificación, idempotencia, migración scrypt y resultados de carga. | Entrega 3 |
-| 3.2 | 09-12-2026 | RF40–RF45, RN18, tablas turno, incidencia y comunicado, cambios desde Entrega 2 por ID, requisitos por módulo y matriz de trazabilidad. Contratos REST de RF40–RF45 con cuerpos, respuestas y errores (sección 10), tabla de tokens de color Costa y Pulso con sus variantes de alto contraste y colores de los estados nuevos. | Entrega 3 final |
+| 3.2 | 09-12-2026 | RF40–RF45, RN18, tablas turno, incidencia y comunicado, cambios desde Entrega 2 por ID, requisitos por módulo y matriz de trazabilidad. Contratos REST de RF40–RF45 con cuerpos, respuestas y errores (sección 10), tabla de tokens de color Costa y Pulso con sus variantes de alto contraste y colores de los estados nuevos. Revisión del 13-12-2026: RF26, RNF02 y RNF03 pasan a Implementado (pruebas de ubicación, HTTPS en producción y carga de solicitudes). | Entrega 3 final |
 
 La v3.1 incorpora RF38, RF39, RN16 y RN17. La v3.2 incorpora RF40 a RF45 y RN18. La tabla registra las verificaciones pendientes.
 
 | Referencia | Trabajo pendiente | Motivo o evidencia de cierre |
 | --- | --- | --- |
-| RF26, RF38–RF39 · P01 | Probar en iPhone el mapa, ubicación y permisos, vínculo por cercanía y aviso de espera. | Prueba en dispositivo con permisos concedidos y denegados. |
+| RF26, RF38–RF39 · P01 | Probar en iPhone el mapa, ubicación y permisos, vínculo por cercanía y aviso de espera. | En web ubicacion.spec.ts cubre los permisos y el centrado; falta el dispositivo. |
 | RF19–RF20, RF29 | Probar Google, Twilio y Resend con credenciales reales. Para Google nativo, usar una compilación de desarrollo. | Las pruebas emplean proveedores simulados o modo dev. |
 | RF24 · P02 | Revisar en terreno los 16 tramos marcados en docs/designs/gtfs-tramos.md. | Capturas y contraste con el mapa base. Priorizar 103Y1, 108 Ida, 129 Ida y 107N. |
 | RF35, RNF05 · P18 | Probar texto al 150 %, foco y movimiento reducido en teléfono, y completar recorridos con VoiceOver y TalkBack. | La evidencia automatizada cubre web. |
 | RF37 | Comprobar entrega de ambos avisos locales en teléfono. | Verificar permisos aceptados y denegados. |
-| RNF02 | Verificar HTTPS, configuración de secretos y registros del despliegue. | La evidencia local cubre la API y la integración simulada. |
-| RNF03 · P17 | Medir p95 de creación y lectura de solicitudes y propagación a bandeja en hasta 7 s. | El informe acredita seis rutas, incluida la consulta de viaje actual. |
 | RF42–RF43 | Probar el envío de GPS durante un recorrido real y el escaneo del QR con la cámara de un teléfono. | Las pruebas envían posiciones y textos QR sin dispositivo. |
 | Aprobación del cliente | Registrar envío y respuesta del alcance E3, la paleta Costa/Pulso y el logo. | Sin evidencia en el repositorio; ver Aprobaciones del cliente. |
 | Datos de operación | Actualizar los datos cuando se publique un GTFS oficial vigente. | El catálogo usa Antofagasta20250307 y advierte el desvío de la 129. |

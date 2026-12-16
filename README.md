@@ -89,5 +89,5 @@ La carga crea una base temporal y escribe [el informe RNF03](docs/entrega3/RNF03
 ## Estructura y documentos
 
 - `backend/`: API Express y SQLite; `front/`: aplicación Expo; `e2e/`: pruebas de extremo a extremo; `scripts/`: utilidades.
-- [ERS v3.2](docs/entrega3/ERS_VoyBus_v3.2.docx) (vigente), [TRD](docs/TRD.md), [APP-FLOW](docs/APP-FLOW.md) y [LOGIN](docs/LOGIN.md).
+- [ERS v4.0](docs/entrega3/ERS_VoyBus_v4.0.docx) (vigente; la [v3.2](docs/entrega3/ERS_VoyBus_v3.2.docx) queda como historial), [TRD](docs/TRD.md), [APP-FLOW](docs/APP-FLOW.md) y [LOGIN](docs/LOGIN.md).
 - Entrega 3: [presentación](docs/entrega3/Presentacion_Entrega3_VoyBus.pptx), [matriz de trazabilidad](docs/entrega3/matriz-trazabilidad.xlsx), [modelo relacional](docs/entrega3/modelo-relacional.md), [planificación y Gantt](docs/entrega3/PLANIFICACION_CIERRE.md), [tablero](docs/entrega3/TABLERO.md) y [guion del video](docs/entrega3/GUION_VIDEO.md).
